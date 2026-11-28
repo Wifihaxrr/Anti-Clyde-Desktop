@@ -1,6 +1,6 @@
 {
   "name": "anti-clyde-desktop",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Anti-Clyde Desktop — A lifelike desktop companion in loving memory of Clyde (5 years old), with 60 realistic poses, fluid 8-frame walking, live mouse chasing & catching, Purr Pops & snacks, and real cat sounds for macOS and Windows 10.",
   "main": "src/main.js",
   "author": "Wifihaxrr",

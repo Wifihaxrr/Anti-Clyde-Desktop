@@ -37,6 +37,20 @@
   const galleryTabs = document.getElementById('gallery-tabs');
   const galleryGrid = document.getElementById('gallery-grid');
   const galleryCloseBtn = document.getElementById('gallery-close-btn');
+  const settingsModal = document.getElementById('settings-modal');
+  const settingsCloseBtn = document.getElementById('settings-close-btn');
+  const setLaydownRange = document.getElementById('set-laydown-range');
+  const setLaydownVal = document.getElementById('set-laydown-val');
+  const laydownPresets = document.getElementById('laydown-presets');
+  const setWalkPace = document.getElementById('set-walk-pace');
+  const setRunFreq = document.getElementById('set-run-freq');
+  const setRoamMode = document.getElementById('set-roam-mode');
+  const setSize = document.getElementById('set-size');
+  const setVolume = document.getElementById('set-volume');
+  const setVolumeVal = document.getElementById('set-volume-val');
+  const setSoundEnabled = document.getElementById('set-sound-enabled');
+  const setAutoMouse = document.getElementById('set-auto-mouse');
+  const setOpenLogin = document.getElementById('set-open-login');
 
   // Preload all 60 pose PNGs + mouse frames + treats so crossfade is 100% instant & zero-flicker
   for (const p of POSES) {
@@ -59,7 +73,11 @@
     soundEnabled: true,
     volume: 0.72,
     roamMode: 'full',
-    autoMouse: true,
+    layDownChance: 90,
+    walkPace: 'slow',
+    runFrequency: 'off',
+    autoMouse: false,
+    openAtLogin: false,
     stats: { purrPopsFed: 0, snacksFed: 0, petsGiven: 0, meowsHeard: 0, miceCaught: 0 },
   };
 
@@ -148,8 +166,21 @@
 
   let dockOpen = false;
   let galleryOpen = false;
+  let settingsOpen = false;
   let activeGalleryCat = 'All';
   let lastHitSync = 0;
+
+  function getWalkSpeed() {
+    if (settings.walkPace === 'brisk') return 160;
+    if (settings.walkPace === 'normal') return 120;
+    return 82; // True Clyde big-cat relaxed stroll!
+  }
+
+  function getRunSpeed() {
+    if (settings.walkPace === 'brisk') return 320;
+    if (settings.walkPace === 'normal') return 260;
+    return 210; // Big cat easy bound
+  }
 
   // === LOCKED ANIMATION CYCLES (Zero Mixed-Sheet Jumping, Zero Ghosting!) ===
   const WALK_RIGHT_CYCLE = [
@@ -578,16 +609,16 @@
       clyde.activeItemId = item.id;
       clyde.state = 'walk';
       clyde.animClock = 0;
-      clyde.stateTimer = 14;
-      planCurvedPath(item.x - 56, item.y + 18, 155);
-      updateMoodLabel(`Walking over to ${def.name}`);
+      clyde.stateTimer = 18;
+      planCurvedPath(item.x - 56, item.y + 18, getWalkSpeed() + 18);
+      updateMoodLabel(`Strolling over to ${def.name}`);
     } else if (def.mat) {
       showBubble('Oooh, my green turf mat! 🌿', 2200);
       clyde.state = 'walk';
       clyde.animClock = 0;
-      clyde.stateTimer = 12;
-      planCurvedPath(item.x, item.y + 24, 130);
-      updateMoodLabel('Heading over to his green turf mat');
+      clyde.stateTimer = 16;
+      planCurvedPath(item.x, item.y + 24, getWalkSpeed());
+      updateMoodLabel('Heading over to lay on his green turf mat');
     }
 
     return item;
@@ -680,17 +711,58 @@
   });
 
   // === CLYDE BEHAVIOR TRANSITIONS ===
+  const LAY_DOWN_POSES = [
+    'loaf_awake',
+    'real_splay_lounge',
+    'real_lounge_sun',
+    'nap_curled',
+    'real_nap_toebeans',
+    'belly_up_sweet',
+  ];
+
+  function startLayDown(duration = null, showMsg = false) {
+    clyde.state = 'nap';
+    clyde.vx = 0;
+    clyde.vy = 0;
+    clyde.currentSpeed = 0;
+    clyde.airHeight = 0;
+    // Long, peaceful big-cat lounging sessions (18–34 seconds!)
+    clyde.stateTimer = duration ?? (18 + Math.random() * 16);
+    clyde.animClock = 0;
+    const pose = pick(LAY_DOWN_POSES);
+    setPose(pose);
+    if (pose === 'nap_curled' || pose === 'real_nap_toebeans') {
+      audio.startPurr(0.28, 'soft');
+      updateMoodLabel('Curled up napping peacefully 💤');
+    } else if (pose === 'belly_up_sweet') {
+      audio.startPurr(0.32, 'cozy');
+      updateMoodLabel('Lounging belly-up like a big cozy boy 💛');
+    } else {
+      audio.stopPurr(0.9);
+      updateMoodLabel('Laying down relaxing on your screen 🧡');
+    }
+    if (showMsg) {
+      showBubble(pick(['Time to lay down... 💤', 'Big cozy loaf 🧡', 'Just lounging here 🐾']), 2200);
+    }
+  }
+
   function enterIdle(duration = null) {
     clyde.state = 'idle';
     clyde.vx = 0;
     clyde.vy = 0;
     clyde.currentSpeed = 0;
     clyde.airHeight = 0;
-    clyde.stateTimer = duration ?? (4.0 + Math.random() * 5.0);
+    clyde.stateTimer = duration ?? (4.5 + Math.random() * 4.5);
     clyde.animClock = 0;
-    setPose(pick(['idle_sit', 'idle_tilt', 'idle_slowblink', 'loaf_awake', 'real_sit_tailout']), 120);
+    const layRatio = clamp((settings.layDownChance ?? 90) / 100, 0.1, 0.95);
+    if (Math.random() < layRatio) {
+      setPose(pick(['loaf_awake', 'real_splay_lounge', 'real_lounge_sun', 'idle_slowblink']));
+      updateMoodLabel('Relaxing cozily on your screen');
+    } else {
+      setPose(pick(['idle_sit', 'idle_tilt', 'idle_slowblink', 'loaf_awake', 'real_sit_tailout']));
+      updateMoodLabel('Watching over you lovingly');
+    }
     audio.stopPurr(0.9);
-    updateMoodLabel('Watching over you lovingly');
   }
 
   function startRoamWalk(destX = null, destY = null, fast = false) {
@@ -700,20 +772,19 @@
 
     if (destX == null || destY == null) {
       const turf = worldItems.find((it) => it.kind === 'turf');
-      if (turf && Math.random() < 0.25) {
+      if (turf && Math.random() < 0.35) {
         destX = turf.x + (Math.random() - 0.5) * 36;
         destY = turf.y + 24;
       } else {
-        // Pick a natural stroll distance (240–880px) so he gradually explores the entire screen smoothly!
         for (let tries = 0; tries < 8; tries++) {
           const ang = Math.random() * Math.PI * 2;
-          const rDist = 260 + Math.random() * 580;
+          const rDist = 220 + Math.random() * 460;
           const rx = clamp(clyde.x + Math.cos(ang) * rDist, padX, screenW - padX);
           const ry =
             settings.roamMode === 'bottom'
               ? botBound - Math.random() * 14
               : clamp(clyde.y + Math.sin(ang) * rDist * 0.65, topBound, botBound);
-          if (dist(clyde.x, clyde.y, rx, ry) > 200 || tries === 7) {
+          if (dist(clyde.x, clyde.y, rx, ry) > 180 || tries === 7) {
             destX = rx;
             destY = ry;
             break;
@@ -722,11 +793,12 @@
       }
     }
 
-    planCurvedPath(destX, destY, fast ? 310 : 128 + Math.random() * 24);
+    const baseWalk = getWalkSpeed();
+    planCurvedPath(destX, destY, fast ? getRunSpeed() : baseWalk + Math.random() * 14);
     clyde.state = fast ? 'zoomies' : 'walk';
-    clyde.stateTimer = fast ? 6.5 : 14;
+    clyde.stateTimer = fast ? 5.5 : 18;
     clyde.animClock = 0;
-    updateMoodLabel(fast ? 'Having playful zoomies!' : 'Strolling smoothly across your screen');
+    updateMoodLabel(fast ? 'Having playful zoomies!' : 'Taking a calm big-cat stroll');
   }
 
   function startStretch() {
@@ -737,7 +809,7 @@
     clyde.currentSpeed = 0;
     clyde.stateTimer = 3.2;
     clyde.animClock = 0;
-    setPose('stretch_front', 140);
+    setPose('stretch_front');
     audio.startPurr(0.45, 'cozy');
     showBubble('Biiig stretch!! 🐾', 2200);
     updateMoodLabel('Doing a big luxurious stretch');
@@ -750,7 +822,7 @@
     clyde.currentSpeed = 0;
     clyde.stateTimer = 4.2;
     clyde.animClock = 0;
-    setPose('groom_paw', 130);
+    setPose('groom_paw');
     audio.startPurr(0.42, 'soft');
     updateMoodLabel('Grooming his white paw cleanly');
   }
@@ -761,11 +833,11 @@
     clyde.vx = 0;
     clyde.vy = 0;
     clyde.currentSpeed = 0;
-    clyde.stateTimer = 8.5;
+    clyde.stateTimer = 10.5;
     clyde.animClock = 0;
-    setPose('belly_up_sweet', 140);
+    setPose('belly_up_sweet');
     audio.startPurr(0.82, 'deep');
-    spawnHearts(clyde.x, clyde.y - settings.size * 0.55, 4);
+    spawnHearts(clyde.x, clyde.y - displaySize * 0.55, 4);
     showBubble('Belly rubs please!! 💛', 2400);
     settings.stats.petsGiven += 1;
     persistStats();
@@ -774,16 +846,7 @@
 
   function startNap() {
     closeCareDock();
-    clyde.state = 'nap';
-    clyde.vx = 0;
-    clyde.vy = 0;
-    clyde.currentSpeed = 0;
-    clyde.stateTimer = 14 + Math.random() * 10;
-    clyde.animClock = 0;
-    setPose(pick(['nap_curled', 'loaf_awake', 'real_nap_toebeans', 'real_lounge_sun']), 160);
-    audio.startPurr(0.32, 'soft');
-    showBubble('Cozy catnap... 💤', 2200);
-    updateMoodLabel('Curled up taking a warm nap');
+    startLayDown(22 + Math.random() * 14, true);
   }
 
   function startPeekBottom() {
@@ -794,7 +857,7 @@
     clyde.y = screenH + 4;
     clyde.stateTimer = 6.2;
     clyde.animClock = 0;
-    setPose(pick(['peek_alert', 'peek_tilt']), 120);
+    setPose(pick(['peek_alert', 'peek_tilt']));
     audio.playMeow('sweet');
     showBubble('Peekaboo! 🐾', 2000);
     updateMoodLabel('Peeking up from the bottom of your screen!');
@@ -815,7 +878,8 @@
     showBubble('Coming!! 🧡', 2000);
     const tx = clamp(cursor.x, 95, screenW - 95);
     const ty = clamp(cursor.y + settings.size * 0.35, 140, screenH - 14);
-    startRoamWalk(tx, ty, dist(clyde.x, clyde.y, tx, ty) > 450);
+    // Big cat walks calmly over when called (no frantic sprinting unless runFrequency === 'often')
+    startRoamWalk(tx, ty, settings.runFrequency === 'often' && dist(clyde.x, clyde.y, tx, ty) > 550);
   }
 
   function launchPounce(targetX, targetY, targetKind = 'mouse') {
@@ -850,10 +914,10 @@
       return;
     }
 
-    // 3. Occasional surprise live mouse visit!
+    // 3. Occasional surprise live mouse visit (ONLY if enabled in Settings!)
     const now = performance.now();
     if (
-      settings.autoMouse !== false &&
+      settings.autoMouse === true &&
       settings.roamMode !== 'cozy' &&
       now - clyde.lastAutoMouseAt > 110000 &&
       Math.random() < 0.25
@@ -863,32 +927,27 @@
       return;
     }
 
-    // 4. On green turf mat -> love lounging/belly-up/napping!
+    // 4. On green turf mat -> extra love for laying down & sprawling!
     const turf = worldItems.find((it) => it.kind === 'turf');
-    if (turf && dist(clyde.x, clyde.y, turf.x, turf.y + 20) < 95 && Math.random() < 0.65) {
-      clyde.state = 'nap';
-      clyde.stateTimer = 11 + Math.random() * 8;
-      setPose(pick(['real_splay_lounge', 'real_lounge_sun', 'nap_curled', 'belly_up_sweet']), 150);
-      audio.startPurr(0.36, 'cozy');
+    if (turf && dist(clyde.x, clyde.y, turf.x, turf.y + 20) < 95 && Math.random() < 0.88) {
+      startLayDown(22 + Math.random() * 14, false);
       updateMoodLabel('Lounging on his green turf mat 🌿');
       return;
     }
 
     if (settings.roamMode === 'cozy') {
       const r = Math.random();
-      if (r < 0.35) enterIdle(6);
-      else if (r < 0.60) startNap();
-      else if (r < 0.78) startGroom();
-      else if (r < 0.90) startStretch();
-      else startBellyRubs();
+      if (r < 0.84) startLayDown();
+      else if (r < 0.93) startGroom();
+      else startStretch();
       return;
     }
 
     if (settings.roamMode === 'follow') {
-      if (dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 135) {
+      if (dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 155) {
         startRoamWalk(cursor.x, cursor.y + 60, false);
       } else {
-        enterIdle(3.2);
+        startLayDown(8 + Math.random() * 6, false);
       }
       return;
     }
@@ -901,20 +960,39 @@
         updateMoodLabel('Stalking your mouse cursor! 🖱️');
         return;
       }
-      enterIdle(2.2);
+      startLayDown(5, false);
       return;
     }
 
-    // Full-screen free roam mix
-    const roll = Math.random();
-    if (roll < 0.48) startRoamWalk(null, null, false);
-    else if (roll < 0.60) enterIdle(4.5 + Math.random() * 4);
-    else if (roll < 0.70) startGroom();
-    else if (roll < 0.78) startStretch();
-    else if (roll < 0.87) startNap();
-    else if (roll < 0.93) startBellyRubs();
-    else if (roll < 0.97) startPeekBottom();
-    else startZoomies();
+    // === USER-CUSTOMIZABLE LAY-DOWN PERCENTAGE (Default: 90% True Clyde!) ===
+    const layRatio = clamp((settings.layDownChance ?? 90) / 100, 0.1, 0.95);
+    if (Math.random() < layRatio) {
+      // Laying down / lounging! (Mostly loaf, curled sleep, sun-lounge, splay, belly-up)
+      if (Math.random() < 0.16) {
+        startBellyRubs();
+      } else {
+        startLayDown(18 + Math.random() * 16, false);
+      }
+      return;
+    }
+
+    // Active slice (10% of the time by default — calm stroll, groom, stretch, rare peek; running respects runFrequency!)
+    const runChance =
+      settings.runFrequency === 'often' ? 0.24 :
+      settings.runFrequency === 'rare' ? 0.07 : 0.0;
+
+    const actRoll = Math.random();
+    if (actRoll < runChance) {
+      startZoomies();
+    } else if (actRoll < 0.68) {
+      startRoamWalk(null, null, false);
+    } else if (actRoll < 0.82) {
+      startGroom();
+    } else if (actRoll < 0.92) {
+      startStretch();
+    } else {
+      startPeekBottom();
+    }
   }
 
   // === MAIN ANIMATION LOOP (60fps Fluid Physics & Crossfade) ===
@@ -1038,17 +1116,32 @@
       }
     } else if (clyde.state === 'nap') {
       clyde.stateTimer -= dt;
-      if (clyde.animClock > 4.5 && currentPoseId === 'loaf_awake') {
-        setPose('nap_curled', 220);
+      // Gently shift between comfy big-cat laying poses every ~9 seconds so lounging feels alive!
+      if (clyde.animClock > 9.0) {
+        clyde.animClock = 0;
+        const nextLay = pick(LAY_DOWN_POSES);
+        setPose(nextLay);
+        if (nextLay === 'nap_curled' || nextLay === 'real_nap_toebeans') {
+          audio.startPurr(0.26, 'soft');
+        } else {
+          audio.stopPurr(0.9);
+        }
       }
-      if (Math.random() < dt * 0.6) {
+      const isSleepingPose = currentPoseId === 'nap_curled' || currentPoseId === 'real_nap_toebeans';
+      if (isSleepingPose && Math.random() < dt * 0.55) {
         spawnParticle(clyde.x + 28, clyde.y - displaySize * 0.56, '💤', {
           size: 14, dx: 18, dy: -46, dur: 1.9,
         });
       }
       if (clyde.stateTimer <= 0) {
         audio.stopPurr(0.9);
-        startStretch(); // Real cats always do a big stretch right after waking up!
+        // Decide right away whether to stay laying down (90% default) or stretch & stroll!
+        const layRatio = clamp((settings.layDownChance ?? 90) / 100, 0.1, 0.95);
+        if (Math.random() < layRatio) {
+          startLayDown(18 + Math.random() * 16, false);
+        } else {
+          startStretch();
+        }
       }
     } else if (clyde.state === 'peek') {
       clyde.stateTimer -= dt;
@@ -1099,9 +1192,9 @@
     const remainingDist = (1 - clyde.pathT) * clyde.pathLen;
 
     // Smooth ease-in acceleration & ease-out deceleration!
-    let desiredSpeed = fast ? 315 : clyde.pathSpeed;
+    let desiredSpeed = fast ? getRunSpeed() : clyde.pathSpeed;
     if (remainingDist < 75) {
-      desiredSpeed = Math.max(42, desiredSpeed * (remainingDist / 75));
+      desiredSpeed = Math.max(36, desiredSpeed * (remainingDist / 75));
     }
     clyde.currentSpeed = lerp(clyde.currentSpeed, desiredSpeed, clamp(dt * 6.5, 0, 1));
 
@@ -1345,7 +1438,8 @@
       }
     } else if (dWalk > 30) {
       audio.stopPurr(0.4);
-      const speed = dWalk > 280 ? 230 : 155;
+      // Calm big-cat stroll toward the Purr Pop (no frantic running!)
+      const speed = getWalkSpeed() + 26;
       const dx = desiredX - clyde.x;
       const dy = desiredY - clyde.y;
       const d = Math.hypot(dx, dy);
@@ -1354,7 +1448,7 @@
       const ox = clyde.x, oy = clyde.y;
       clyde.x = clamp(clyde.x + clyde.vx * dt, 70, screenW - 70);
       clyde.y = clamp(clyde.y + clyde.vy * dt, 115, screenH - 12);
-      updateLocomotionPose(clyde.vx, clyde.vy, dist(ox, oy, clyde.x, clyde.y), d > 310);
+      updateLocomotionPose(clyde.vx, clyde.vy, dist(ox, oy, clyde.x, clyde.y), false);
     } else {
       setPose(Math.floor(clyde.animClock / 0.9) % 2 === 0 ? 'purrpop_sniff' : 'paw_wave_beg', 100);
     }
@@ -1588,7 +1682,8 @@
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (galleryOpen) closeGallery();
+      if (settingsOpen) closeSettings();
+      else if (galleryOpen) closeGallery();
       else if (activeTool) stopActiveTool();
       else if (dockOpen) closeCareDock();
     }
@@ -1612,7 +1707,7 @@
     }
 
     // Gentle petting detection
-    if (!clyde.isDragging && !activeTool && !galleryOpen && cursor.speed > 4 && cursor.speed < 95) {
+    if (!clyde.isDragging && !activeTool && !galleryOpen && !settingsOpen && cursor.speed > 4 && cursor.speed < 95) {
       const sz = displaySize;
       const insideClyde =
         x >= clyde.x - sz * 0.42 &&
@@ -1681,9 +1776,79 @@
     else if (act === 'spawn-turf') { closeCareDock(); spawnWorldItem('turf'); }
     else if (act === 'toggle-laser') toggleLaser();
     else if (act === 'belly-rub') startBellyRubs();
+    else if (act === 'nap') startNap();
     else if (act === 'stretch') startStretch();
     else if (act === 'open-gallery') openGallery();
+    else if (act === 'open-settings') openSettings();
   });
+
+  // === CLYDE SETTINGS MODAL ===
+  function syncSettingsUI() {
+    const lay = clamp(Number(settings.layDownChance ?? 90), 10, 95);
+    setLaydownRange.value = String(lay);
+    setLaydownVal.textContent = `${lay}%`;
+    for (const pill of laydownPresets.querySelectorAll('.preset-pill')) {
+      const pv = Number(pill.getAttribute('data-laydown'));
+      pill.classList.toggle('active', Math.abs(pv - lay) <= 5);
+    }
+    setWalkPace.value = settings.walkPace || 'slow';
+    setRunFreq.value = settings.runFrequency || 'off';
+    setRoamMode.value = settings.roamMode || 'full';
+    setSize.value = String(settings.size || 195);
+    const volPct = Math.round((settings.volume ?? 0.72) * 100);
+    setVolume.value = String(volPct);
+    setVolumeVal.textContent = `${volPct}%`;
+    setSoundEnabled.checked = settings.soundEnabled !== false;
+    setAutoMouse.checked = settings.autoMouse === true;
+    setOpenLogin.checked = settings.openAtLogin === true;
+  }
+
+  function pushSettingChange(partial) {
+    Object.assign(settings, partial);
+    audio.setConfig(settings.soundEnabled, settings.volume);
+    displaySize = getTargetSpriteSize();
+    syncSettingsUI();
+    api.saveSettingsPartial(partial);
+  }
+
+  function openSettings() {
+    closeCareDock();
+    stopActiveTool(true);
+    if (galleryOpen) closeGallery();
+    settingsOpen = true;
+    syncSettingsUI();
+    settingsModal.classList.add('open');
+    api.setForceInteractive(true);
+  }
+
+  function closeSettings() {
+    settingsOpen = false;
+    settingsModal.classList.remove('open');
+    api.setForceInteractive(false);
+    syncHitRegions();
+  }
+
+  settingsCloseBtn.addEventListener('click', () => closeSettings());
+  settingsModal.addEventListener('click', (e) => {
+    if (e.target === settingsModal) closeSettings();
+  });
+
+  setLaydownRange.addEventListener('input', () => {
+    pushSettingChange({ layDownChance: Number(setLaydownRange.value) });
+  });
+  laydownPresets.addEventListener('click', (e) => {
+    const pill = e.target.closest('[data-laydown]');
+    if (!pill) return;
+    pushSettingChange({ layDownChance: Number(pill.getAttribute('data-laydown')) });
+  });
+  setWalkPace.addEventListener('change', () => pushSettingChange({ walkPace: setWalkPace.value }));
+  setRunFreq.addEventListener('change', () => pushSettingChange({ runFrequency: setRunFreq.value }));
+  setRoamMode.addEventListener('change', () => pushSettingChange({ roamMode: setRoamMode.value }));
+  setSize.addEventListener('change', () => pushSettingChange({ size: Number(setSize.value) }));
+  setVolume.addEventListener('input', () => pushSettingChange({ volume: Number(setVolume.value) / 100 }));
+  setSoundEnabled.addEventListener('change', () => pushSettingChange({ soundEnabled: setSoundEnabled.checked }));
+  setAutoMouse.addEventListener('change', () => pushSettingChange({ autoMouse: setAutoMouse.checked }));
+  setOpenLogin.addEventListener('change', () => pushSettingChange({ openAtLogin: setOpenLogin.checked }));
 
   // === 60-POSE REALISTIC GALLERY ===
   function buildGallery() {
@@ -1787,6 +1952,8 @@
       stats: { ...settings.stats, ...(next.stats || {}) },
     };
     audio.setConfig(settings.soundEnabled, settings.volume);
+    displaySize = getTargetSpriteSize();
+    syncSettingsUI();
     document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed || 0}`;
     document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed || 0}`;
     document.getElementById('stat-mice').textContent = `🐭 ${settings.stats.miceCaught || 0}`;
@@ -1795,10 +1962,14 @@
 
   api.onInitSettings((s) => {
     applySettings(s);
+    // Start cozy laying down right away if layDownChance is high (True Clyde default 90%!)
+    if ((settings.layDownChance ?? 90) >= 60) {
+      startLayDown(20 + Math.random() * 14, false);
+    }
     audio.preload().then(() => {
       setTimeout(() => {
         audio.playMeow('sweet');
-        showBubble("Hi! I'm Clyde 🧡 Right-click me for Purr Pops & Live Mice!", 4200);
+        showBubble("Hi! I'm Clyde 🧡 Right-click me for Purr Pops & Settings!", 4200);
       }, 650);
     });
   });
@@ -1828,6 +1999,7 @@
     else if (type === 'zoomies') startZoomies();
     else if (type === 'nap') startNap();
     else if (type === 'open-gallery') openGallery();
+    else if (type === 'open-settings') openSettings();
   });
 
   // Boot!

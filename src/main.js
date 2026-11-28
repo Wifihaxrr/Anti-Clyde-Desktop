@@ -22,11 +22,15 @@ let activeDisplayId = null;
 const settingsPath = path.join(app.getPath('userData'), 'clyde-settings.json');
 
 const DEFAULT_SETTINGS = {
+  settingsVersion: 2,
   size: 195,           // Base display size in px (145=Small, 195=Medium, 245=Large, 300=XL)
   soundEnabled: true,
   volume: 0.72,
   roamMode: 'full',    // 'full' | 'bottom' | 'follow' | 'chase_cursor' | 'cozy'
-  autoMouse: true,     // Occasional live scurrying mouse visits for Clyde to hunt & catch!
+  layDownChance: 90,   // % of the time Clyde lays down & lounges (True Clyde default: 90%!)
+  walkPace: 'slow',    // 'slow' (big-cat stroll) | 'normal' | 'brisk'
+  runFrequency: 'off', // 'off' (True Clyde — only runs for mouse/laser/zoomies) | 'rare' | 'often'
+  autoMouse: false,    // Surprise live mouse visits (off by default so Clyde stays chill until you release one)
   openAtLogin: false,
   stats: {
     purrPopsFed: 0,
@@ -41,11 +45,21 @@ function loadSettings() {
   try {
     if (fs.existsSync(settingsPath)) {
       const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
-      return {
+      const merged = {
         ...DEFAULT_SETTINGS,
         ...parsed,
         stats: { ...DEFAULT_SETTINGS.stats, ...(parsed.stats || {}) },
       };
+      // One-time upgrade from v1/v2.0 -> v2.1 big-cat cozy defaults while keeping user stats & size/volume!
+      if ((parsed.settingsVersion || 1) < 2) {
+        merged.settingsVersion = 2;
+        merged.layDownChance = 90;
+        merged.walkPace = 'slow';
+        merged.runFrequency = 'off';
+        merged.autoMouse = false;
+        saveSettings(merged);
+      }
+      return merged;
     }
   } catch (_) {}
   return { ...DEFAULT_SETTINGS, stats: { ...DEFAULT_SETTINGS.stats } };
@@ -239,9 +253,27 @@ function rebuildTrayMenu() {
     { label: '💛 Give Belly Rubs', click: () => sendAction('belly-rub') },
     { label: '🐾 Big Stretch & Groom', click: () => sendAction('stretch') },
     { label: '⚡ Zoomies Time!', click: () => sendAction('zoomies') },
-    { label: '😴 Cozy Curled Nap', click: () => sendAction('nap') },
+    { label: '😴 Cozy Lay Down / Nap', click: () => sendAction('nap') },
     { label: '📸 View All 62 Realistic Poses...', click: () => sendAction('open-gallery') },
+    { label: '⚙️ Settings (Lay-Down %, Speed, Running)...', click: () => sendAction('open-settings') },
     { type: 'separator' },
+    {
+      label: `🛋️ Lay-Down Time (${currentSettings.layDownChance ?? 90}%)`,
+      submenu: [
+        { label: '💤 True Clyde — 90% Lay Down (Default)', type: 'radio', checked: (currentSettings.layDownChance ?? 90) >= 85, click: () => updateSetting('layDownChance', 90) },
+        { label: '😌 Chill Lounger — 70% Lay Down', type: 'radio', checked: (currentSettings.layDownChance ?? 90) >= 60 && (currentSettings.layDownChance ?? 90) < 85, click: () => updateSetting('layDownChance', 70) },
+        { label: '🐾 Balanced — 45% Lay Down', type: 'radio', checked: (currentSettings.layDownChance ?? 90) >= 30 && (currentSettings.layDownChance ?? 90) < 60, click: () => updateSetting('layDownChance', 45) },
+        { label: '⚡ Active — 15% Lay Down', type: 'radio', checked: (currentSettings.layDownChance ?? 90) < 30, click: () => updateSetting('layDownChance', 15) },
+        { type: 'separator' },
+        { label: 'Walk Pace: Big-Cat Slow (Default)', type: 'radio', checked: (currentSettings.walkPace || 'slow') === 'slow', click: () => updateSetting('walkPace', 'slow') },
+        { label: 'Walk Pace: Normal', type: 'radio', checked: currentSettings.walkPace === 'normal', click: () => updateSetting('walkPace', 'normal') },
+        { label: 'Walk Pace: Brisk', type: 'radio', checked: currentSettings.walkPace === 'brisk', click: () => updateSetting('walkPace', 'brisk') },
+        { type: 'separator' },
+        { label: 'Random Running: Off (True Clyde)', type: 'radio', checked: (currentSettings.runFrequency || 'off') === 'off', click: () => updateSetting('runFrequency', 'off') },
+        { label: 'Random Running: Rare', type: 'radio', checked: currentSettings.runFrequency === 'rare', click: () => updateSetting('runFrequency', 'rare') },
+        { label: 'Random Running: Often', type: 'radio', checked: currentSettings.runFrequency === 'often', click: () => updateSetting('runFrequency', 'often') },
+      ],
+    },
     {
       label: '🐾 Roaming & Hunting Style',
       submenu: [
@@ -279,8 +311,8 @@ function rebuildTrayMenu() {
         {
           label: 'Surprise Live Mouse Visits 🐭',
           type: 'checkbox',
-          checked: currentSettings.autoMouse !== false,
-          click: () => updateSetting('autoMouse', !(currentSettings.autoMouse !== false)),
+          checked: !!currentSettings.autoMouse,
+          click: () => updateSetting('autoMouse', !currentSettings.autoMouse),
         },
       ],
     },
@@ -387,6 +419,11 @@ ipcMain.on('update-settings-partial', (_ev, partial) => {
   if (partial.stats) {
     currentSettings.stats = { ...currentSettings.stats, ...partial.stats };
     delete partial.stats;
+  }
+  if (typeof partial.openAtLogin === 'boolean') {
+    try {
+      app.setLoginItemSettings({ openAtLogin: partial.openAtLogin });
+    } catch (_) {}
   }
   Object.assign(currentSettings, partial);
   saveSettings(currentSettings);

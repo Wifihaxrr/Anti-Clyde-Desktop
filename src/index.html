@@ -104,11 +104,12 @@
       </button>
     </div>
 
-    <div class="dock-section-label">💛 Love, Stretch &amp; Poses</div>
-    <div class="dock-grid-3">
-      <button class="dock-btn" data-action="belly-rub"><span>💛</span><span>Belly Rubs</span></button>
-      <button class="dock-btn" data-action="stretch"><span>🐾</span><span>Big Stretch</span></button>
-      <button class="dock-btn" data-action="open-gallery"><span>📸</span><span>62 Poses</span></button>
+    <div class="dock-section-label">💛 Love, Poses &amp; Settings</div>
+    <div class="dock-grid-2">
+      <button class="dock-btn row-btn" data-action="belly-rub"><span style="font-size:16px;width:22px;text-align:center;">💛</span><span>Belly Rubs</span></button>
+      <button class="dock-btn row-btn" data-action="nap"><span style="font-size:16px;width:22px;text-align:center;">😴</span><span>Lay Down / Nap</span></button>
+      <button class="dock-btn row-btn" data-action="open-gallery"><span style="font-size:16px;width:22px;text-align:center;">📸</span><span>62 Poses</span></button>
+      <button class="dock-btn row-btn" data-action="open-settings"><span style="font-size:16px;width:22px;text-align:center;">⚙️</span><span>Settings</span></button>
     </div>
 
     <div class="dock-stats">
@@ -116,6 +117,90 @@
       <span id="stat-snacks">🍽️ 0</span>
       <span id="stat-mice">🐭 0</span>
       <span id="stat-pets">💛 0</span>
+    </div>
+  </div>
+
+  <!-- Clyde Personality & App Settings Modal -->
+  <div id="settings-modal">
+    <div class="settings-card">
+      <div class="gallery-header">
+        <div>
+          <h2>Clyde's Settings ⚙️🐾</h2>
+          <p>Customize how much Clyde lays down, how fast he walks, his size, and sounds</p>
+        </div>
+        <button class="dock-close" id="settings-close-btn" title="Close">✕</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-group">
+          <div class="setting-row-head">
+            <label for="set-laydown-range">🛋️ Lay-Down &amp; Lounging Time</label>
+            <span class="setting-val" id="set-laydown-val">90%</span>
+          </div>
+          <input type="range" id="set-laydown-range" min="10" max="95" step="5" value="90" />
+          <div class="preset-pills" id="laydown-presets">
+            <button class="preset-pill" data-laydown="90">💤 True Clyde (90%)</button>
+            <button class="preset-pill" data-laydown="70">😌 Chill (70%)</button>
+            <button class="preset-pill" data-laydown="45">🐾 Balanced (45%)</button>
+            <button class="preset-pill" data-laydown="15">⚡ Active (15%)</button>
+          </div>
+          <div class="setting-hint">At 90%, Clyde relaxes laying down, loafing, showing his belly, or napping most of the time — just like a big cozy cat!</div>
+        </div>
+
+        <div class="setting-grid-2">
+          <div class="setting-group">
+            <label for="set-walk-pace">🐾 Walking Pace</label>
+            <select id="set-walk-pace">
+              <option value="slow">Big-Cat Slow Stroll (Default)</option>
+              <option value="normal">Normal Cat Walk</option>
+              <option value="brisk">Brisk Walk</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label for="set-run-freq">⚡ Random Running / Zoomies</label>
+            <select id="set-run-freq">
+              <option value="off">Off — Only When Chasing / Asked (Default)</option>
+              <option value="rare">Rare Occasional Zoomies</option>
+              <option value="often">Playful Frequent Zoomies</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label for="set-roam-mode">🖥️ Roaming Style</label>
+            <select id="set-roam-mode">
+              <option value="full">Walk All Over Screen</option>
+              <option value="bottom">Bottom Edge &amp; Taskbar</option>
+              <option value="follow">Follow Mouse Gently</option>
+              <option value="chase_cursor">Hunt &amp; Chase My Cursor</option>
+              <option value="cozy">Cozy Stay in One Spot</option>
+            </select>
+          </div>
+
+          <div class="setting-group">
+            <label for="set-size">📏 Clyde's Size</label>
+            <select id="set-size">
+              <option value="145">Small</option>
+              <option value="195">Medium (Default)</option>
+              <option value="245">Large</option>
+              <option value="300">Extra Large (Big Boy!)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row-head">
+            <label for="set-volume">🔊 Cat Sounds &amp; Purring Volume</label>
+            <span class="setting-val" id="set-volume-val">72%</span>
+          </div>
+          <input type="range" id="set-volume" min="0" max="100" step="2" value="72" />
+        </div>
+
+        <div class="setting-toggles">
+          <label class="toggle-item"><input type="checkbox" id="set-sound-enabled" checked /><span>Enable Cat Sounds &amp; Purring</span></label>
+          <label class="toggle-item"><input type="checkbox" id="set-auto-mouse" /><span>Surprise Live Mouse Visits 🐭</span></label>
+          <label class="toggle-item"><input type="checkbox" id="set-open-login" /><span>Launch Clyde Automatically on Login 🚀</span></label>
+        </div>
+      </div>
     </div>
   </div>
 
