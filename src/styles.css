@@ -1,0 +1,632 @@
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent !important;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Placed floor mats (under Clyde) */
+#mats-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* Placed snacks, green plate, catnip mouse */
+#items-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+.world-item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  transition: transform 0.14s ease, opacity 0.35s ease;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25));
+}
+
+.world-item.mat-item {
+  cursor: grab;
+  filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.28));
+}
+
+.world-item:active {
+  cursor: grabbing;
+}
+
+.world-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.item-remove-btn {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+  background: rgba(24, 24, 30, 0.82);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.15s ease;
+}
+
+.world-item:hover .item-remove-btn {
+  opacity: 1;
+}
+
+.item-remove-btn:hover {
+  transform: scale(1.12);
+  background: rgba(220, 68, 68, 0.92);
+}
+
+/* Clyde himself */
+#clyde-wrapper {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 25;
+  pointer-events: auto;
+  cursor: grab;
+  will-change: transform;
+}
+
+#clyde-wrapper.dragging {
+  cursor: grabbing;
+}
+
+#clyde-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  height: 20px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.14) 55%, rgba(0, 0, 0, 0) 78%);
+  pointer-events: none;
+  transition: width 0.22s ease, opacity 0.22s ease;
+}
+
+#clyde-sprite {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  transform-origin: 50% 92%;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.18));
+  will-change: transform;
+}
+
+/* Soft subtle mood / speech pill above Clyde */
+#clyde-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: 94%;
+  transform: translateX(-50%) translateY(6px);
+  background: rgba(26, 22, 20, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #fff6ea;
+  border: 1px solid rgba(255, 204, 146, 0.35);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+#clyde-bubble.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Unobtrusive floating paw menu button when hovering Clyde */
+#clyde-quick-trigger {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 222, 180, 0.7);
+  background: rgba(30, 24, 20, 0.78);
+  backdrop-filter: blur(8px);
+  color: #ffd59e;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.86);
+  transition: opacity 0.2s ease, transform 0.2s ease, background 0.15s ease;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+  z-index: 30;
+}
+
+#clyde-wrapper:hover #clyde-quick-trigger,
+#clyde-quick-trigger.force-show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+#clyde-quick-trigger:hover {
+  background: rgba(224, 128, 48, 0.92);
+  color: #fff;
+  transform: scale(1.08);
+}
+
+/* Particles layer (hearts, crumbs, zZz, sparkles) */
+#particles-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.particle {
+  position: absolute;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: particleFloat var(--dur, 1.3s) ease-out forwards;
+}
+
+@keyframes particleFloat {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.5);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.25), calc(var(--dy, -40px) * 0.25)) scale(1.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, -70px)) scale(0.85);
+  }
+}
+
+.crumb-particle {
+  width: 6px;
+  height: 6px;
+  border-radius: 40%;
+  background: #e5c699;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Active held Purr Pop cursor */
+#held-purrpop {
+  position: fixed;
+  left: -999px;
+  top: -999px;
+  width: 96px;
+  height: 96px;
+  transform: translate(-34%, -32%);
+  z-index: 60;
+  pointer-events: none;
+  display: none;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35));
+}
+
+#held-purrpop.active {
+  display: block;
+}
+
+#held-purrpop img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: 45% 42%;
+  transition: transform 0.14s ease;
+}
+
+#purrpop-progress {
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  width: 58px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(20, 18, 16, 0.72);
+  border: 1px solid rgba(255, 224, 178, 0.5);
+  overflow: hidden;
+}
+
+#purrpop-progress-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #ffbe5c, #ff7e47);
+  transition: width 0.2s ease;
+}
+
+/* Active Tool Banner (Esc / Put Away button at top-center while holding Purr Pop or Laser) */
+#tool-banner {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-20px);
+  z-index: 80;
+  background: rgba(24, 20, 18, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  color: #fff6eb;
+  border: 1px solid rgba(255, 198, 128, 0.4);
+  border-radius: 999px;
+  padding: 8px 14px 8px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.38);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+#tool-banner.visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+#tool-banner button {
+  background: rgba(255, 168, 76, 0.22);
+  color: #ffd7a6;
+  border: 1px solid rgba(255, 180, 96, 0.45);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#tool-banner button:hover {
+  background: rgba(255, 152, 56, 0.85);
+  color: #1c130c;
+}
+
+/* Glowing Red Laser Dot */
+#laser-dot {
+  position: fixed;
+  left: -100px;
+  top: -100px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0%, #ff3b3b 42%, rgba(255, 20, 20, 0) 75%);
+  box-shadow: 0 0 14px 6px rgba(255, 34, 34, 0.65);
+  transform: translate(-50%, -50%);
+  z-index: 65;
+  pointer-events: none;
+  display: none;
+}
+
+#laser-dot.active {
+  display: block;
+}
+
+/* Floating Glassmorphic Care Dock (opened via right-click or paw icon on Clyde) */
+#care-dock {
+  position: fixed;
+  z-index: 75;
+  width: 312px;
+  background: rgba(24, 20, 18, 0.90);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 204, 146, 0.32);
+  border-radius: 18px;
+  padding: 14px;
+  color: #fff6ea;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.48);
+  display: none;
+  pointer-events: auto;
+}
+
+#care-dock.open {
+  display: block;
+  animation: dockPop 0.18s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@keyframes dockPop {
+  from { opacity: 0; transform: scale(0.93) translateY(6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 218, 178, 0.14);
+}
+
+.dock-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dock-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #f5d8b2;
+  border: 1.5px solid rgba(255, 214, 165, 0.7);
+}
+
+.dock-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffe2bc;
+}
+
+.dock-subtitle {
+  font-size: 11px;
+  color: rgba(255, 232, 206, 0.68);
+}
+
+.dock-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6d5c3;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.dock-close:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+
+.dock-section-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 206, 152, 0.72);
+  margin: 8px 0 6px;
+}
+
+.dock-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.dock-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.dock-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 218, 178, 0.16);
+  background: rgba(255, 240, 222, 0.06);
+  color: #fff3e4;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+  text-align: center;
+}
+
+.dock-btn.row-btn {
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 7px 9px;
+  gap: 7px;
+  font-size: 11.5px;
+}
+
+.dock-btn:hover {
+  background: rgba(255, 166, 78, 0.22);
+  border-color: rgba(255, 188, 114, 0.5);
+  transform: translateY(-1px);
+}
+
+.dock-btn img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.dock-btn.row-btn img {
+  width: 24px;
+  height: 24px;
+}
+
+.dock-stats {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 218, 178, 0.14);
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: rgba(255, 224, 190, 0.75);
+}
+
+/* 50-Pose Realistic Gallery Modal */
+#pose-gallery-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 10, 9, 0.45);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+#pose-gallery-modal.open {
+  display: flex;
+}
+
+.gallery-card {
+  width: min(860px, 90vw);
+  max-height: 82vh;
+  background: rgba(24, 20, 18, 0.94);
+  border: 1px solid rgba(255, 204, 146, 0.35);
+  border-radius: 22px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #fff6ea;
+}
+
+.gallery-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(255, 218, 178, 0.15);
+}
+
+.gallery-header h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #ffe0b8;
+}
+
+.gallery-header p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: rgba(255, 232, 206, 0.72);
+}
+
+.gallery-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  border-bottom: 1px solid rgba(255, 218, 178, 0.10);
+}
+
+.gallery-grid::-webkit-scrollbar {
+  width: 8px;
+}
+
+.gallery-grid::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.gallery-grid::-webkit-scrollbar-thumb {
+  background: rgba(255, 198, 132, 0.35);
+  border-radius: 99px;
+}
+
+.gallery-tab {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 218, 178, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: #f5dec2;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gallery-tab.active,
+.gallery-tab:hover {
+  background: rgba(255, 162, 70, 0.28);
+  border-color: rgba(255, 188, 114, 0.65);
+  color: #fff;
+}
+
+.gallery-grid {
+  padding: 16px 20px 22px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 12px;
+}
+
+.pose-tile {
+  background: rgba(255, 244, 230, 0.06);
+  border: 1px solid rgba(255, 218, 178, 0.16);
+  border-radius: 14px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.pose-tile:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 188, 114, 0.65);
+  background: rgba(255, 166, 78, 0.16);
+}
+
+.pose-tile img {
+  width: 98px;
+  height: 98px;
+  object-fit: contain;
+}
+
+.pose-tile span {
+  font-size: 11px;
+  text-align: center;
+  color: #fce8cf;
+  line-height: 1.25;
+}

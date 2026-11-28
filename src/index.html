@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+  <title>Anti-Clyde Desktop</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="stage">
+    <div id="mats-layer"></div>
+    <div id="items-layer"></div>
+
+    <div id="clyde-wrapper" title="Click to meow · Double-click for belly rubs · Drag to carry · Right-click for Purr Pops & snacks">
+      <div id="clyde-shadow"></div>
+      <img id="clyde-sprite" src="../assets/poses/idle_sit.png" alt="Clyde" draggable="false" />
+      <div id="clyde-bubble"></div>
+      <button id="clyde-quick-trigger" title="Feed Clyde Purr Pops, Snacks & More">🐾</button>
+    </div>
+
+    <div id="particles-layer"></div>
+  </div>
+
+  <!-- Held Bonkers Purr Pop attached to cursor -->
+  <div id="held-purrpop">
+    <div id="purrpop-progress"><div id="purrpop-progress-fill"></div></div>
+    <img id="held-purrpop-img" src="../assets/treats/purrpop_chicken.png" alt="Purr Pop" />
+  </div>
+
+  <!-- Red Laser Pointer Dot -->
+  <div id="laser-dot"></div>
+
+  <!-- Top helper banner while holding Purr Pop or Laser -->
+  <div id="tool-banner">
+    <span id="tool-banner-text">Hold the Purr Pop near Clyde's nose so he can lick it!</span>
+    <button id="tool-banner-stop">Done (Esc)</button>
+  </div>
+
+  <!-- Floating Glassmorphic Care Dock -->
+  <div id="care-dock">
+    <div class="dock-header">
+      <div class="dock-title-wrap">
+        <img class="dock-avatar" src="../assets/tray_icon.png" alt="Clyde" />
+        <div>
+          <div class="dock-title">Clyde 🧡</div>
+          <div class="dock-subtitle" id="dock-mood-label">Happy &amp; exploring your screen</div>
+        </div>
+      </div>
+      <button class="dock-close" id="dock-close-btn" title="Close">✕</button>
+    </div>
+
+    <div class="dock-section-label">🍭 Feed a Bonkers Purr Pop</div>
+    <div class="dock-grid-3">
+      <button class="dock-btn" data-action="purrpop-chicken">
+        <img src="../assets/treats/purrpop_chicken.png" alt="Chicken Purr Pop" />
+        <span>Chicky Licks</span>
+      </button>
+      <button class="dock-btn" data-action="purrpop-salmon">
+        <img src="../assets/treats/purrpop_salmon.png" alt="Salmon Purr Pop" />
+        <span>Salmon &amp; Tuna</span>
+      </button>
+      <button class="dock-btn" data-action="purrpop-catnip">
+        <img src="../assets/treats/purrpop_catnip.png" alt="Catnip Purr Pop" />
+        <span>Catnip Blast</span>
+      </button>
+    </div>
+
+    <div class="dock-section-label">🍽️ Snacks, Green Plate &amp; Toys</div>
+    <div class="dock-grid-2">
+      <button class="dock-btn row-btn" data-action="spawn-wetfood">
+        <img src="../assets/treats/wetfood_greenplate.png" alt="Green Plate" />
+        <span>Green Wet Plate</span>
+      </button>
+      <button class="dock-btn row-btn" data-action="spawn-crunchy">
+        <img src="../assets/treats/crunchy_treats.png" alt="Crunchy Treats" />
+        <span>Crunchy Treats</span>
+      </button>
+      <button class="dock-btn row-btn" data-action="spawn-salmon">
+        <img src="../assets/treats/salmon_snack.png" alt="Salmon Bite" />
+        <span>Salmon &amp; Minnow</span>
+      </button>
+      <button class="dock-btn row-btn" data-action="spawn-mouse">
+        <img src="../assets/treats/catnip_mouse.png" alt="Catnip Mouse" />
+        <span>Catnip Mouse</span>
+      </button>
+      <button class="dock-btn row-btn" data-action="spawn-turf">
+        <img src="../assets/treats/clyde_turf_mat.png" alt="Green Turf Mat" />
+        <span>Green Turf Mat</span>
+      </button>
+      <button class="dock-btn row-btn" data-action="toggle-laser">
+        <span style="font-size:18px;width:24px;text-align:center;">🔴</span>
+        <span>Laser Pointer</span>
+      </button>
+    </div>
+
+    <div class="dock-section-label">💛 Love &amp; Play</div>
+    <div class="dock-grid-3">
+      <button class="dock-btn" data-action="belly-rub"><span>💛</span><span>Belly Rubs</span></button>
+      <button class="dock-btn" data-action="zoomies"><span>⚡</span><span>Zoomies</span></button>
+      <button class="dock-btn" data-action="open-gallery"><span>📸</span><span>50 Poses</span></button>
+    </div>
+
+    <div class="dock-stats">
+      <span id="stat-purrpops">🍭 0 Purr Pops</span>
+      <span id="stat-snacks">🍽️ 0 Snacks</span>
+      <span id="stat-pets">💛 0 Pets</span>
+    </div>
+  </div>
+
+  <!-- 50 Realistic Poses Gallery Modal -->
+  <div id="pose-gallery-modal">
+    <div class="gallery-card">
+      <div class="gallery-header">
+        <div>
+          <h2>Clyde's 50 Realistic Poses 🐾</h2>
+          <p>In loving memory of Clyde (5 years old) — Click any pose to watch Clyde strike it on your screen</p>
+        </div>
+        <button class="dock-close" id="gallery-close-btn" title="Close">✕</button>
+      </div>
+      <div class="gallery-tabs" id="gallery-tabs"></div>
+      <div class="gallery-grid" id="gallery-grid"></div>
+    </div>
+  </div>
+
+  <script src="./poses.js"></script>
+  <script src="./audio.js"></script>
+  <script src="./clyde.js"></script>
+</body>
+</html>

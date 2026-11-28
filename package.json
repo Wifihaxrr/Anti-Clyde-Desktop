@@ -1,0 +1,69 @@
+{
+  "name": "anti-clyde-desktop",
+  "version": "1.0.0",
+  "description": "Anti-Clyde Desktop — A lifelike desktop companion in loving memory of Clyde (5 years old), with 50+ realistic poses, Purr Pops & snacks, real cat sounds, and full-screen roaming for macOS and Windows 10.",
+  "main": "src/main.js",
+  "author": "Wifihaxrr",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win",
+    "build:all": "electron-builder --mac --win"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.wifihaxrr.anti-clyde-desktop",
+    "productName": "Anti-Clyde Desktop",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "icon": "build/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": ["arm64", "x64"]
+        },
+        {
+          "target": "zip",
+          "arch": ["arm64", "x64"]
+        }
+      ]
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Anti-Clyde Desktop"
+    },
+    "portable": {
+      "artifactName": "Anti-Clyde-Desktop-Portable-Win10-${version}.exe"
+    }
+  }
+}

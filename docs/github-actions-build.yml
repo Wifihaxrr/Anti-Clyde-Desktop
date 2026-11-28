@@ -1,0 +1,101 @@
+name: Build Anti-Clyde Desktop (Windows 10 & macOS)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build Windows 10 (.exe Installer & Portable)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build Windows 10 Installer & Portable EXE
+        run: npm run build:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload Windows 10 Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anti-Clyde-Desktop-Windows10
+          path: |
+            dist/*.exe
+            !dist/*blockmap
+
+  build-macos:
+    name: Build macOS (.dmg & .zip)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build macOS DMG & ZIP
+        run: npm run build:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Upload macOS Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anti-Clyde-Desktop-macOS
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            !dist/*blockmap
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-windows, build-macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+
+      - name: Create GitHub Release with Windows 10 & macOS Installers
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Anti-Clyde Desktop ${{ github.ref_name }} 🐾"
+          body: |
+            ### In loving memory of Clyde (5 years old) 🧡🐾
+
+            **Downloads:**
+            - **Windows 10 / 11 (No-Install Portable):** Download `Anti-Clyde-Desktop-Portable-Win10-*.exe` and double-click to run!
+            - **Windows 10 / 11 (Installer):** Download `Anti-Clyde Desktop Setup *.exe` for Start Menu & Desktop shortcuts.
+            - **macOS (Apple Silicon & Intel):** Download the `.dmg` or `.zip` matching your Mac.
+
+            **Features:**
+            - **50 realistic poses** of Clyde, preserving his signature orange lip spot beside his pink nose
+            - **Full-screen roaming** (walks left, right, up, down, diagonally, zoomies, and peeks over the bottom of your screen)
+            - **Feed Clyde Bonkers Purr Pops** (Chicky Licks, Salmon & Tuna, Catnip Blast), his **Green Wet Food Plate**, **Crunchy Treats**, **Salmon & Minnow Bites**, **Catnip Mouse**, **Green Turf Mat**, and **Laser Pointer**
+            - **Real cat meows & purring** (bundled offline, CC0 / Public Domain feline recordings)
+          files: release-files/*

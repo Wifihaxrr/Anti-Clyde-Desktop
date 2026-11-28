@@ -1,0 +1,9 @@
+node_modules/
+dist/
+raw_sheets/
+scripts/cutout
+scripts/cutout_batch
+scripts/build_all_poses
+scripts/build_treats
+.DS_Store
+*.log
