@@ -1,23 +1,28 @@
-// Anti-Clyde Desktop — Lifelike Full-Screen Desktop Companion Engine
-// Honors Clyde (age 5) with 50 realistic poses, Purr Pops, snacks, real cat sounds,
-// full-screen 2D/3D roaming, petting, belly rubs, and toys on macOS & Windows 10.
+// Anti-Clyde Desktop v2.0 — Fluid Feline Animation, Dual-Layer Crossfade & Live Mouse-Catching Engine
+// Honors Clyde (age 5) with 60 realistic poses, torso-locked 8-frame walk cycles,
+// live scurrying mouse hunting & catching, Bonkers Purr Pops, snacks, and real cat sounds.
 
 (() => {
   const api = window.clydeAPI;
   const POSES = window.CLYDE_POSES;
   const POSE_MAP = window.CLYDE_POSE_MAP;
   const TREATS = window.CLYDE_TREATS;
+  const MOUSE_FRAMES = window.CLYDE_MOUSE_FRAMES;
   const audio = new window.ClydeAudio();
 
-  // DOM elements
+  // DOM Elements
   const clydeWrap = document.getElementById('clyde-wrapper');
-  const clydeImg = document.getElementById('clyde-sprite');
+  const spriteStack = document.getElementById('clyde-sprite-stack');
+  const spriteA = document.getElementById('clyde-sprite-a');
+  const spriteB = document.getElementById('clyde-sprite-b');
   const clydeShadow = document.getElementById('clyde-shadow');
   const clydeBubble = document.getElementById('clyde-bubble');
   const quickTrigger = document.getElementById('clyde-quick-trigger');
   const matsLayer = document.getElementById('mats-layer');
   const itemsLayer = document.getElementById('items-layer');
   const particlesLayer = document.getElementById('particles-layer');
+  const liveMouseEl = document.getElementById('live-mouse');
+  const liveMouseImg = document.getElementById('live-mouse-img');
   const heldPurrPopEl = document.getElementById('held-purrpop');
   const heldPurrPopImg = document.getElementById('held-purrpop-img');
   const purrPopFill = document.getElementById('purrpop-progress-fill');
@@ -33,53 +38,100 @@
   const galleryGrid = document.getElementById('gallery-grid');
   const galleryCloseBtn = document.getElementById('gallery-close-btn');
 
-  // Preload all 50 pose images so frame switching is 100% instant & flicker-free
-  const preloadedImages = new Map();
+  // Preload all 60 pose PNGs + mouse frames + treats so crossfade is 100% instant & zero-flicker
   for (const p of POSES) {
     const img = new Image();
     img.src = `../assets/poses/${p.id}.png`;
-    preloadedImages.set(p.id, img);
   }
   for (const t of Object.values(TREATS)) {
     const img = new Image();
     img.src = t.file;
   }
+  for (const arr of Object.values(MOUSE_FRAMES)) {
+    for (const src of arr) {
+      const img = new Image();
+      img.src = src;
+    }
+  }
 
   let settings = {
-    size: 185,
+    size: 195,
     soundEnabled: true,
     volume: 0.72,
     roamMode: 'full',
-    stats: { purrPopsFed: 0, snacksFed: 0, petsGiven: 0, meowsHeard: 0 },
+    autoMouse: true,
+    stats: { purrPopsFed: 0, snacksFed: 0, petsGiven: 0, meowsHeard: 0, miceCaught: 0 },
   };
 
   let screenW = window.innerWidth;
   let screenH = window.innerHeight;
-  let workArea = { x: 0, y: 0, width: screenW, height: screenH };
 
-  // Global cursor state (updated by Electron main process at ~35Hz + DOM mousemove)
   const cursor = { x: screenW * 0.5, y: screenH * 0.5, lastX: 0, lastY: 0, speed: 0 };
 
-  // Active hand tool: null | { type: 'purrpop', flavor, licksLeft, licksTotal, lastLickAt } | { type: 'laser' }
+  // Hand tool: null | { type: 'purrpop', flavor, def, licksLeft, licksTotal, lastLickAt } | { type: 'laser' }
   let activeTool = null;
 
-  // World items placed on screen (green wet food plate, crunchy treats, salmon, catnip mouse, turf mat)
+  // World items (Green Wet Food Plate, Crunchy Treats, Salmon Bites, Green Turf Mat)
   let nextItemId = 1;
-  const worldItems = []; // { id, kind, x, y, vx, vy, width, height, bitesLeft, bitesTotal, el }
+  const worldItems = [];
+
+  // Live Scurrying Mouse State
+  const liveMouse = {
+    active: false,
+    x: -100,
+    y: -100,
+    vx: 0,
+    vy: 0,
+    facingRight: true,
+    targetX: 0,
+    targetY: 0,
+    pauseTimer: 0,
+    strideDist: 0,
+    frameIdx: 0,
+    fleeTime: 0,
+    stamina: 1.0, // Slowly tires during a thrilling chase so Clyde reliably catches it!
+    lastSqueakAt: 0,
+    spawnedAt: 0,
+  };
+
+  // Dual-layer smooth crossfade state
+  let activeLayer = 'a'; // 'a' or 'b'
+  let currentPoseId = 'idle_sit';
+  let displaySize = 195;
 
   // Clyde's live physics & behavior state
   const clyde = {
-    x: screenW * 0.65,
-    y: screenH - 110,
+    x: Math.round(screenW * 0.70),
+    y: Math.round(screenH - 36),
     vx: 0,
     vy: 0,
-    targetX: null,
-    targetY: null,
-    poseId: 'idle_sit',
-    state: 'idle', // idle | walk | zoomies | eat_purrpop | eat_item | belly | pet | nap | peek | play_mouse | drag | showcase
+    facingRight: true,
+    // Organic curved path state (Quadratic Bezier)
+    pathStartX: 0,
+    pathStartY: 0,
+    pathCtrlX: 0,
+    pathCtrlY: 0,
+    pathEndX: 0,
+    pathEndY: 0,
+    pathT: 1,
+    pathLen: 1,
+    pathSpeed: 120,
+    currentSpeed: 0,
+    strideDist: 0,
+    // Parabolic pounce arc
+    pounceStartX: 0,
+    pounceStartY: 0,
+    pounceEndX: 0,
+    pounceEndY: 0,
+    pounceT: 0,
+    pounceDur: 0.46,
+    pounceArcH: 62,
+    pounceTarget: 'mouse', // 'mouse' | 'cursor'
+    airHeight: 0,
+    // State machine
+    state: 'idle', // idle | walk | zoomies | hunt_spot | hunt_stalk | hunt_wiggle | hunt_chase | hunt_pounce | mouse_caught_pin | mouse_caught_carry | eat_purrpop | eat_item | belly | pet | nap | stretch | groom | peek | drag | showcase
     stateTimer: 4.5,
     animClock: 0,
-    frameIdx: 0,
     breathPhase: 0,
     petEnergy: 0,
     lastPetAt: 0,
@@ -89,7 +141,9 @@
     activeItemId: null,
     bubbleTimeout: null,
     lastRandomMeowAt: performance.now(),
+    lastAutoMouseAt: performance.now(),
     catnipBoostUntil: 0,
+    cursorCatchCooldownUntil: 0,
   };
 
   let dockOpen = false;
@@ -97,60 +151,62 @@
   let activeGalleryCat = 'All';
   let lastHitSync = 0;
 
-  // Helpers
-  function clamp(v, lo, hi) {
-    return Math.max(lo, Math.min(hi, v));
-  }
+  // === LOCKED ANIMATION CYCLES (Zero Mixed-Sheet Jumping, Zero Ghosting!) ===
+  const WALK_RIGHT_CYCLE = [
+    'walk_r_1', 'walk_r_2', 'walk_r_3', 'walk_r_4',
+    'walk_r_5', 'walk_r_6', 'walk_r_7', 'walk_r_8',
+  ];
+  const WALK_LEFT_CYCLE = [
+    'walk_l_1', 'walk_l_2', 'walk_l_3', 'walk_l_4',
+    'walk_l_5', 'walk_l_6', 'walk_l_7', 'walk_l_8',
+  ];
+  // Pure same-sheet locked sprint cycles (NEVER mix mismatched scales!)
+  const SPRINT_RIGHT_CYCLE = ['sprint_r_1', 'sprint_r_3', 'sprint_r_2', 'sprint_r_4'];
+  const SPRINT_LEFT_CYCLE = WALK_LEFT_CYCLE;
 
-  function dist(x1, y1, x2, y2) {
-    return Math.hypot(x2 - x1, y2 - y1);
-  }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function dist(x1, y1, x2, y2) { return Math.hypot(x2 - x1, y2 - y1); }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
 
-  function pick(arr) {
-    return arr[Math.floor(Math.random() * arr.length)];
-  }
-
-  function getSpriteSize() {
-    const pose = POSE_MAP[clyde.poseId] || POSES[0];
+  function getTargetSpriteSize() {
+    const pose = POSE_MAP[currentPoseId] || POSES[0];
     return Math.round(settings.size * (pose.scale || 1.0));
   }
 
   function getClydeMouthScreenPos() {
-    const pose = POSE_MAP[clyde.poseId] || POSES[0];
-    const sz = getSpriteSize();
+    const pose = POSE_MAP[currentPoseId] || POSES[0];
+    const sz = displaySize;
     const left = clyde.x - sz / 2;
-    const top = clyde.y - sz;
+    const top = clyde.y - sz - clyde.airHeight;
     const [mx, my] = pose.mouth || [0.62, 0.25];
     return { x: left + sz * mx, y: top + sz * my };
   }
 
+  // Crisp photographic frame switcher — ZERO translucent double-exposure ghosting!
   function setPose(poseId) {
     if (!POSE_MAP[poseId]) return;
-    if (clyde.poseId !== poseId) {
-      clyde.poseId = poseId;
-      clydeImg.src = `../assets/poses/${poseId}.png`;
-    }
-    const pose = POSE_MAP[poseId];
-    const sz = getSpriteSize();
-    clydeWrap.style.width = `${sz}px`;
-    clydeWrap.style.height = `${sz}px`;
-    const sw = pose.shadowW || 0;
-    if (sw <= 0 || clyde.isDragging) {
-      clydeShadow.style.opacity = clyde.isDragging ? '0.18' : '0';
-      clydeShadow.style.width = `${Math.round(sz * 0.42)}px`;
-    } else {
-      clydeShadow.style.opacity = '1';
-      clydeShadow.style.width = `${Math.round(sz * sw)}px`;
-    }
+    if (currentPoseId === poseId) return;
+    currentPoseId = poseId;
+    displaySize = getTargetSpriteSize();
+
+    spriteA.style.transition = 'none';
+    spriteA.style.opacity = '1';
+    spriteA.src = `../assets/poses/${poseId}.png`;
+    spriteB.style.transition = 'none';
+    spriteB.style.opacity = '0';
+
+    // Hug speech bubble & quick paw button right above Clyde's actual ears for EVERY pose!
+    const topPct = POSE_MAP[poseId].topPct ?? 3;
+    clydeBubble.style.bottom = `${clamp(100 - topPct + 2, 48, 102)}%`;
+    quickTrigger.style.top = `${clamp(topPct + 2, 4, 52)}%`;
   }
 
   function showBubble(text, ms = 2400) {
     clydeBubble.textContent = text;
     clydeBubble.classList.add('visible');
     if (clyde.bubbleTimeout) clearTimeout(clyde.bubbleTimeout);
-    clyde.bubbleTimeout = setTimeout(() => {
-      clydeBubble.classList.remove('visible');
-    }, ms);
+    clyde.bubbleTimeout = setTimeout(() => clydeBubble.classList.remove('visible'), ms);
   }
 
   function spawnParticle(x, y, html, opts = {}) {
@@ -168,12 +224,12 @@
   }
 
   function spawnHearts(x, y, count = 2) {
-    const hearts = ['🧡', '💛', '✨', '💕'];
+    const icons = ['🧡', '💛', '✨', '💕'];
     for (let i = 0; i < count; i++) {
       spawnParticle(
         x + (Math.random() - 0.5) * 34,
         y + (Math.random() - 0.5) * 20,
-        pick(hearts),
+        pick(icons),
         { size: 15 + Math.random() * 8, dur: 1.1 + Math.random() * 0.5 }
       );
     }
@@ -196,9 +252,10 @@
   }
 
   function persistStats() {
-    document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed} Purr Pops`;
-    document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed} Snacks`;
-    document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven} Pets`;
+    document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed || 0}`;
+    document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed || 0}`;
+    document.getElementById('stat-mice').textContent = `🐭 ${settings.stats.miceCaught || 0}`;
+    document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven || 0}`;
     api.saveSettingsPartial({ stats: settings.stats });
   }
 
@@ -206,27 +263,251 @@
     dockMoodLabel.textContent = text;
   }
 
-  // === WORLD ITEMS (Green Wet Food Plate, Crunchy Treats, Salmon, Catnip Mouse, Green Turf Mat) ===
+  // === ORGANIC CURVED PATH PLANNER ===
+  function planCurvedPath(destX, destY, speed = 135) {
+    const padX = Math.max(95, settings.size * 0.58);
+    const sx = clyde.x;
+    const sy = clyde.y;
+    const ex = clamp(destX, padX, screenW - padX);
+    const ey = clamp(destY, Math.max(125, settings.size * 0.75), screenH - 12);
+
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const len = Math.max(1, Math.hypot(dx, dy));
+
+    // Gentle organic feline curve (never robotic ruler-straight!)
+    const perpX = -dy / len;
+    const perpY = dx / len;
+    const curveAmp = clamp(len * 0.16, 12, 115) * (Math.random() < 0.5 ? 1 : -1);
+    const cx = clamp((sx + ex) * 0.5 + perpX * curveAmp, padX, screenW - padX);
+    const cy = clamp((sy + ey) * 0.5 + perpY * curveAmp, 120, screenH - 12);
+
+    clyde.pathStartX = sx;
+    clyde.pathStartY = sy;
+    clyde.pathCtrlX = cx;
+    clyde.pathCtrlY = cy;
+    clyde.pathEndX = ex;
+    clyde.pathEndY = ey;
+    clyde.pathT = 0;
+    clyde.pathLen = len * 1.06;
+    clyde.pathSpeed = speed;
+  }
+
+  function evalBezier(t) {
+    const u = 1 - t;
+    return {
+      x: u * u * clyde.pathStartX + 2 * u * t * clyde.pathCtrlX + t * t * clyde.pathEndX,
+      y: u * u * clyde.pathStartY + 2 * u * t * clyde.pathCtrlY + t * t * clyde.pathEndY,
+    };
+  }
+
+  // Distance-locked stride frame selector — ZERO foot sliding, ZERO mixed-sheet jumps!
+  function updateLocomotionPose(vx, vy, stepDistPx, fast = false) {
+    if (Math.abs(vx) > 6) {
+      clyde.facingRight = vx > 0;
+    }
+
+    const strideLen = fast ? settings.size * 1.15 : settings.size * 0.92;
+    clyde.strideDist += stepDistPx;
+
+    const ax = Math.abs(vx);
+    const ay = Math.abs(vy);
+
+    if (fast) {
+      const cycle = clyde.facingRight ? SPRINT_RIGHT_CYCLE : SPRINT_LEFT_CYCLE;
+      const idx = Math.floor((clyde.strideDist / strideLen) * cycle.length) % cycle.length;
+      setPose(cycle[idx]);
+      return;
+    }
+
+    // Walking steeply downward toward the viewer
+    if (vy > ax * 1.55 && vy > 25) {
+      const idx = Math.floor((clyde.strideDist / (strideLen * 0.65)) * 2) % 2;
+      setPose(idx === 0 ? 'walk_down_1' : 'walk_down_2');
+      return;
+    }
+
+    // Walking steeply upward across screen (glancing back over shoulder)
+    if (vy < -ax * 1.45 && vy < -25) {
+      setPose(clyde.facingRight ? 'walk_up_r' : 'walk_up_l');
+      return;
+    }
+
+    // Pure locked 8-frame feline lateral walk cycle!
+    const cycle = clyde.facingRight ? WALK_RIGHT_CYCLE : WALK_LEFT_CYCLE;
+    const idx = Math.floor((clyde.strideDist / strideLen) * cycle.length) % cycle.length;
+    setPose(cycle[idx]);
+  }
+
+  // === LIVE SCURRYING MOUSE SYSTEM (CHASE & CATCH!) ===
+  function releaseLiveMouse(fromClick = true) {
+    closeCareDock();
+    stopActiveTool(true);
+
+    // Spawn the live mouse 420–720px away from Clyde (always in clear view even on 4K/ultrawide screens!)
+    const goLeft = clyde.x > screenW * 0.48;
+    const offsetDist = 440 + Math.random() * 260;
+    liveMouse.active = true;
+    liveMouse.x = clamp(clyde.x + (goLeft ? -offsetDist : offsetDist), 90, screenW - 90);
+    liveMouse.y = clamp(clyde.y - 60 + (Math.random() - 0.5) * 200, 150, screenH - 70);
+    liveMouse.facingRight = !goLeft;
+    liveMouse.vx = (goLeft ? 1 : -1) * 180;
+    liveMouse.vy = (Math.random() - 0.5) * 80;
+    liveMouse.targetX = clamp(liveMouse.x + (goLeft ? 160 : -160), 110, screenW - 110);
+    liveMouse.targetY = clamp(liveMouse.y + (Math.random() - 0.5) * 140, 140, screenH - 65);
+    liveMouse.pauseTimer = 0.4;
+    liveMouse.strideDist = 0;
+    liveMouse.frameIdx = 0;
+    liveMouse.fleeTime = 0;
+    liveMouse.stamina = 1.0;
+    liveMouse.spawnedAt = performance.now();
+
+    liveMouseEl.classList.add('active');
+    liveMouseEl.style.transform = `translate3d(${Math.round(liveMouse.x - 36)}px, ${Math.round(liveMouse.y - 60)}px, 0)`;
+    liveMouseImg.src = liveMouse.facingRight ? MOUSE_FRAMES.right[0] : MOUSE_FRAMES.left[0];
+
+    audio.playMouseSqueak(false);
+
+    // Clyde immediately spots the mouse and launches into his 6-stage realistic hunt!
+    clyde.state = 'hunt_spot';
+    clyde.stateTimer = 0.55;
+    clyde.animClock = 0;
+    clyde.currentSpeed = 0;
+    setPose('idle_sit');
+    audio.playHuntChirp();
+    showBubble(fromClick ? 'Ooh!! A mouse!! 🐭👀' : 'Wait... a sneaky mouse!! 🐭👀', 2000);
+    updateMoodLabel('Spotted a live mouse — locking on!');
+  }
+
+  function hideLiveMouse() {
+    liveMouse.active = false;
+    liveMouseEl.classList.remove('active');
+  }
+
+  function updateLiveMouse(dt, now) {
+    if (!liveMouse.active) return;
+
+    const dClyde = dist(liveMouse.x, liveMouse.y, clyde.x, clyde.y - 18);
+    const elapsed = (now - liveMouse.spawnedAt) / 1000;
+
+    // Mouse gradually tires after ~4.5s of evading so Clyde ALWAYS catches it cleanly!
+    if (clyde.state === 'hunt_chase') {
+      liveMouse.fleeTime += dt;
+      liveMouse.stamina = clamp(1.0 - liveMouse.fleeTime / 6.2, 0.38, 1.0);
+    }
+
+    // Danger sense: if Clyde gets close or sprints, mouse squeaks and bolts away!
+    if (dClyde < 270 && (clyde.state === 'hunt_chase' || clyde.state === 'hunt_pounce' || dClyde < 170)) {
+      liveMouse.pauseTimer = 0;
+      if (now - liveMouse.lastSqueakAt > 2400 && Math.random() < 0.08) {
+        liveMouse.lastSqueakAt = now;
+        audio.playMouseSqueak(false);
+      }
+
+      // Compute evasion vector away from Clyde + gentle steering away from walls
+      let awayX = liveMouse.x - clyde.x;
+      let awayY = liveMouse.y - (clyde.y - 18);
+      const len = Math.max(1, Math.hypot(awayX, awayY));
+      awayX /= len;
+      awayY /= len;
+
+      // Wall repulsion so mouse curves along desktop instead of sticking in a corner
+      const margin = 120;
+      if (liveMouse.x < margin) awayX += 1.3;
+      if (liveMouse.x > screenW - margin) awayX -= 1.3;
+      if (liveMouse.y < margin + 40) awayY += 1.3;
+      if (liveMouse.y > screenH - 90) awayY -= 1.3;
+
+      // Slight zigzag juke!
+      const juke = Math.sin(now * 0.0065) * 0.45;
+      const steerX = awayX - awayY * juke;
+      const steerY = awayY + awayX * juke;
+      const sl = Math.max(1, Math.hypot(steerX, steerY));
+
+      const fleeSpeed = (210 + 130 * liveMouse.stamina) * (clyde.state === 'hunt_pounce' ? 0.45 : 1.0);
+      liveMouse.vx = lerp(liveMouse.vx, (steerX / sl) * fleeSpeed, clamp(dt * 7.5, 0, 1));
+      liveMouse.vy = lerp(liveMouse.vy, (steerY / sl) * fleeSpeed, clamp(dt * 7.5, 0, 1));
+    } else if (liveMouse.pauseTimer > 0) {
+      // Pausing and twitching nose while Clyde stealth-stalks!
+      liveMouse.pauseTimer -= dt;
+      liveMouse.vx *= Math.pow(0.03, dt);
+      liveMouse.vy *= Math.pow(0.03, dt);
+    } else {
+      // Casual darting to a random desktop spot
+      const dx = liveMouse.targetX - liveMouse.x;
+      const dy = liveMouse.targetY - liveMouse.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 28) {
+        liveMouse.pauseTimer = 0.7 + Math.random() * 0.9;
+        liveMouse.targetX = clamp(100 + Math.random() * (screenW - 200), 90, screenW - 90);
+        liveMouse.targetY = clamp(150 + Math.random() * (screenH - 230), 130, screenH - 65);
+      } else {
+        const sp = 215;
+        liveMouse.vx = lerp(liveMouse.vx, (dx / d) * sp, clamp(dt * 6, 0, 1));
+        liveMouse.vy = lerp(liveMouse.vy, (dy / d) * sp, clamp(dt * 6, 0, 1));
+      }
+    }
+
+    const ox = liveMouse.x;
+    const oy = liveMouse.y;
+    liveMouse.x = clamp(liveMouse.x + liveMouse.vx * dt, 44, screenW - 44);
+    liveMouse.y = clamp(liveMouse.y + liveMouse.vy * dt, 110, screenH - 42);
+    const step = dist(ox, oy, liveMouse.x, liveMouse.y);
+
+    if (Math.abs(liveMouse.vx) > 8) {
+      liveMouse.facingRight = liveMouse.vx > 0;
+    }
+
+    liveMouse.strideDist += step;
+    const frames = liveMouse.facingRight ? MOUSE_FRAMES.right : MOUSE_FRAMES.left;
+    const fIdx = step > 0.6 ? Math.floor(liveMouse.strideDist / 26) % frames.length : 1;
+    if (liveMouseImg.getAttribute('data-src') !== frames[fIdx]) {
+      liveMouseImg.setAttribute('data-src', frames[fIdx]);
+      liveMouseImg.src = frames[fIdx];
+    }
+
+    const tilt = clamp(liveMouse.vy * 0.035, -10, 10) * (liveMouse.facingRight ? 1 : -1);
+    liveMouseEl.style.transform = `translate3d(${Math.round(liveMouse.x - 36)}px, ${Math.round(liveMouse.y - 60)}px, 0) rotate(${tilt.toFixed(1)}deg)`;
+
+    // Safety cap: if chase somehow ran > 14s, slow mouse so Clyde finishes the catch cleanly
+    if (elapsed > 14 && clyde.state === 'hunt_chase') {
+      liveMouse.stamina = 0.25;
+    }
+  }
+
+  // Clicking the live mouse makes it squeak and dart!
+  liveMouseEl.addEventListener('mousedown', (e) => {
+    e.stopPropagation();
+    audio.playMouseSqueak(false);
+    liveMouse.targetX = clamp(120 + Math.random() * (screenW - 240), 90, screenW - 90);
+    liveMouse.targetY = clamp(150 + Math.random() * (screenH - 230), 130, screenH - 65);
+    liveMouse.pauseTimer = 0;
+  });
+
+  // === WORLD ITEMS (Green Wet Food Plate, Crunchy Treats, Salmon, Green Turf Mat) ===
   function spawnWorldItem(kind, x, y) {
+    if (kind === 'mouse') {
+      releaseLiveMouse(true);
+      return null;
+    }
     const def = TREATS[kind];
     if (!def) return null;
 
-    // Limit turf mats to 1 (move existing mat cleanly instead of stacking)
     if (kind === 'turf') {
       const existing = worldItems.find((it) => it.kind === 'turf');
       if (existing) {
-        existing.x = x ?? clamp(clyde.x + 110, 140, screenW - 140);
+        existing.x = x ?? clamp(clyde.x + 120, 140, screenW - 140);
         existing.y = y ?? clamp(clyde.y, 160, screenH - 70);
         existing.el.style.left = `${existing.x}px`;
         existing.el.style.top = `${existing.y}px`;
         audio.playSoftPop();
-        showBubble('My green turf mat! 🌿', 2200);
+        showBubble('My favorite green turf mat! 🌿', 2200);
         return existing;
       }
     }
 
-    const posX = x ?? clamp(clyde.x + (clyde.x > screenW * 0.5 ? -135 : 135), 95, screenW - 95);
-    const posY = y ?? clamp(clyde.y - 8, 120, screenH - 55);
+    const posX = x ?? clamp(clyde.x + (clyde.x > screenW * 0.5 ? -145 : 145), 95, screenW - 95);
+    const posY = y ?? clamp(clyde.y - 8, 130, screenH - 55);
 
     const el = document.createElement('div');
     el.className = `world-item ${def.mat ? 'mat-item' : ''}`;
@@ -253,8 +534,6 @@
       def,
       x: posX,
       y: posY,
-      vx: kind === 'mouse' ? (Math.random() < 0.5 ? -260 : 260) : 0,
-      vy: kind === 'mouse' ? -(120 + Math.random() * 140) : 0,
       width: def.width,
       height: def.height,
       bitesLeft: def.bitesTotal || 0,
@@ -268,13 +547,10 @@
       removeWorldItem(item.id);
     });
 
-    // Make every placed plate, treat, mouse, and mat draggable across the screen!
     el.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || e.target === rmBtn) return;
       e.stopPropagation();
       item.dragging = true;
-      item.vx = 0;
-      item.vy = 0;
       const offX = e.clientX - item.x;
       const offY = e.clientY - item.y;
       const onMove = (me) => {
@@ -296,30 +572,22 @@
     worldItems.push(item);
     audio.playSoftPop();
 
-    // Clyde immediately notices food or toys!
     if (def.edible) {
       audio.playMeow('beg');
       showBubble(kind === 'wetfood' ? 'Wet food on my green plate!! 🍽️' : 'Yummy snacks!! 🐾', 2400);
       clyde.activeItemId = item.id;
       clyde.state = 'walk';
-      clyde.targetX = clamp(item.x - 52, 80, screenW - 80);
-      clyde.targetY = clamp(item.y + 16, 110, screenH - 20);
+      clyde.animClock = 0;
       clyde.stateTimer = 14;
-      updateMoodLabel(`Trotting over to ${def.name}`);
-    } else if (def.toy) {
-      audio.playMeow('chirp');
-      showBubble('Mousey!! 🐭', 2000);
-      clyde.activeItemId = item.id;
-      clyde.state = 'play_mouse';
-      clyde.stateTimer = 14;
-      updateMoodLabel('Hunting his catnip mouse!');
+      planCurvedPath(item.x - 56, item.y + 18, 155);
+      updateMoodLabel(`Walking over to ${def.name}`);
     } else if (def.mat) {
-      showBubble('Oooh, my turf rug! 🌿', 2200);
+      showBubble('Oooh, my green turf mat! 🌿', 2200);
       clyde.state = 'walk';
-      clyde.targetX = item.x;
-      clyde.targetY = item.y + 26;
+      clyde.animClock = 0;
       clyde.stateTimer = 12;
-      updateMoodLabel('Heading to lounge on his green turf mat');
+      planCurvedPath(item.x, item.y + 24, 130);
+      updateMoodLabel('Heading over to his green turf mat');
     }
 
     return item;
@@ -330,16 +598,12 @@
     if (idx === -1) return;
     const [item] = worldItems.splice(idx, 1);
     item.el.remove();
-    if (clyde.activeItemId === id) {
-      clyde.activeItemId = null;
-    }
+    if (clyde.activeItemId === id) clyde.activeItemId = null;
   }
 
   function clearWorldItems() {
-    while (worldItems.length > 0) {
-      const it = worldItems.pop();
-      it.el.remove();
-    }
+    while (worldItems.length > 0) worldItems.pop().el.remove();
+    hideLiveMouse();
     clyde.activeItemId = null;
   }
 
@@ -347,8 +611,7 @@
   function startPurrPop(flavor = 'chicken') {
     stopActiveTool(true);
     closeCareDock();
-    const key = `purrpop_${flavor}`;
-    const def = TREATS[key] || TREATS.purrpop_chicken;
+    const def = TREATS[`purrpop_${flavor}`] || TREATS.purrpop_chicken;
 
     activeTool = {
       type: 'purrpop',
@@ -366,7 +629,7 @@
     heldPurrPopEl.style.left = `${cursor.x}px`;
     heldPurrPopEl.style.top = `${cursor.y}px`;
 
-    toolBannerText.textContent = `🍭 Holding ${def.name} — Bring it right to Clyde's nose so he can lick it!`;
+    toolBannerText.textContent = `🍭 Holding ${def.name} — Bring it near Clyde's nose so he can lick it!`;
     toolBanner.classList.add('visible');
     api.setForceInteractive(true);
 
@@ -388,10 +651,10 @@
     laserDotEl.classList.add('active');
     laserDotEl.style.left = `${cursor.x}px`;
     laserDotEl.style.top = `${cursor.y}px`;
-    toolBannerText.textContent = '🔴 Laser Pointer Active — Move your mouse all over the screen!';
+    toolBannerText.textContent = '🔴 Laser Pointer Active — Wave it anywhere across your screen!';
     toolBanner.classList.add('visible');
     api.setForceInteractive(true);
-    audio.playMeow('chirp');
+    audio.playHuntChirp();
     showBubble('Red dot!! 🔴⚡', 1800);
     clyde.state = 'zoomies';
     clyde.stateTimer = 60;
@@ -416,47 +679,80 @@
     stopActiveTool();
   });
 
-  // === CLYDE STATE MACHINE ===
+  // === CLYDE BEHAVIOR TRANSITIONS ===
   function enterIdle(duration = null) {
     clyde.state = 'idle';
     clyde.vx = 0;
     clyde.vy = 0;
-    clyde.targetX = null;
-    clyde.targetY = null;
-    clyde.stateTimer = duration ?? (4.5 + Math.random() * 5.5);
+    clyde.currentSpeed = 0;
+    clyde.airHeight = 0;
+    clyde.stateTimer = duration ?? (4.0 + Math.random() * 5.0);
     clyde.animClock = 0;
-    const idleChoices = ['idle_sit', 'idle_tilt', 'idle_slowblink', 'real_sit_tailout', 'paw_wave_beg'];
-    setPose(pick(idleChoices));
+    setPose(pick(['idle_sit', 'idle_tilt', 'idle_slowblink', 'loaf_awake', 'real_sit_tailout']), 120);
     audio.stopPurr(0.9);
     updateMoodLabel('Watching over you lovingly');
   }
 
   function startRoamWalk(destX = null, destY = null, fast = false) {
-    const padX = Math.max(90, settings.size * 0.55);
+    const padX = Math.max(95, settings.size * 0.58);
     const topBound = settings.roamMode === 'bottom' ? screenH - 18 : Math.max(150, settings.size * 0.9);
-    const botBound = screenH - 12;
+    const botBound = screenH - 14;
 
     if (destX == null || destY == null) {
-      // Occasionally walk right onto his green turf mat if placed!
       const turf = worldItems.find((it) => it.kind === 'turf');
-      if (turf && Math.random() < 0.24) {
-        destX = turf.x + (Math.random() - 0.5) * 40;
+      if (turf && Math.random() < 0.25) {
+        destX = turf.x + (Math.random() - 0.5) * 36;
         destY = turf.y + 24;
       } else {
-        destX = padX + Math.random() * Math.max(40, screenW - padX * 2);
-        destY =
-          settings.roamMode === 'bottom'
-            ? botBound - Math.random() * 14
-            : topBound + Math.random() * Math.max(40, botBound - topBound);
+        // Pick a natural stroll distance (240–880px) so he gradually explores the entire screen smoothly!
+        for (let tries = 0; tries < 8; tries++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rDist = 260 + Math.random() * 580;
+          const rx = clamp(clyde.x + Math.cos(ang) * rDist, padX, screenW - padX);
+          const ry =
+            settings.roamMode === 'bottom'
+              ? botBound - Math.random() * 14
+              : clamp(clyde.y + Math.sin(ang) * rDist * 0.65, topBound, botBound);
+          if (dist(clyde.x, clyde.y, rx, ry) > 200 || tries === 7) {
+            destX = rx;
+            destY = ry;
+            break;
+          }
+        }
       }
     }
 
-    clyde.targetX = clamp(destX, padX, screenW - padX);
-    clyde.targetY = clamp(destY, Math.max(120, settings.size * 0.7), screenH - 10);
+    planCurvedPath(destX, destY, fast ? 310 : 128 + Math.random() * 24);
     clyde.state = fast ? 'zoomies' : 'walk';
-    clyde.stateTimer = fast ? 6.5 : 11;
+    clyde.stateTimer = fast ? 6.5 : 14;
     clyde.animClock = 0;
-    updateMoodLabel(fast ? 'Having playful zoomies!' : 'Strolling across your screen');
+    updateMoodLabel(fast ? 'Having playful zoomies!' : 'Strolling smoothly across your screen');
+  }
+
+  function startStretch() {
+    closeCareDock();
+    clyde.state = 'stretch';
+    clyde.vx = 0;
+    clyde.vy = 0;
+    clyde.currentSpeed = 0;
+    clyde.stateTimer = 3.2;
+    clyde.animClock = 0;
+    setPose('stretch_front', 140);
+    audio.startPurr(0.45, 'cozy');
+    showBubble('Biiig stretch!! 🐾', 2200);
+    updateMoodLabel('Doing a big luxurious stretch');
+  }
+
+  function startGroom() {
+    clyde.state = 'groom';
+    clyde.vx = 0;
+    clyde.vy = 0;
+    clyde.currentSpeed = 0;
+    clyde.stateTimer = 4.2;
+    clyde.animClock = 0;
+    setPose('groom_paw', 130);
+    audio.startPurr(0.42, 'soft');
+    updateMoodLabel('Grooming his white paw cleanly');
   }
 
   function startBellyRubs() {
@@ -464,9 +760,10 @@
     clyde.state = 'belly';
     clyde.vx = 0;
     clyde.vy = 0;
+    clyde.currentSpeed = 0;
     clyde.stateTimer = 8.5;
     clyde.animClock = 0;
-    setPose('belly_up_sweet');
+    setPose('belly_up_sweet', 140);
     audio.startPurr(0.82, 'deep');
     spawnHearts(clyde.x, clyde.y - settings.size * 0.55, 4);
     showBubble('Belly rubs please!! 💛', 2400);
@@ -480,23 +777,24 @@
     clyde.state = 'nap';
     clyde.vx = 0;
     clyde.vy = 0;
+    clyde.currentSpeed = 0;
     clyde.stateTimer = 14 + Math.random() * 10;
     clyde.animClock = 0;
-    const napPoses = ['real_nap_toebeans', 'real_lounge_sun', 'real_splay_lounge', 'idle_slowblink'];
-    setPose(pick(napPoses));
+    setPose(pick(['nap_curled', 'loaf_awake', 'real_nap_toebeans', 'real_lounge_sun']), 160);
     audio.startPurr(0.32, 'soft');
     showBubble('Cozy catnap... 💤', 2200);
-    updateMoodLabel('Taking a warm cozy nap');
+    updateMoodLabel('Curled up taking a warm nap');
   }
 
   function startPeekBottom() {
     clyde.state = 'peek';
     clyde.vx = 0;
     clyde.vy = 0;
+    clyde.currentSpeed = 0;
     clyde.y = screenH + 4;
-    clyde.stateTimer = 6.5;
+    clyde.stateTimer = 6.2;
     clyde.animClock = 0;
-    setPose(pick(['peek_alert', 'peek_tilt']));
+    setPose(pick(['peek_alert', 'peek_tilt']), 120);
     audio.playMeow('sweet');
     showBubble('Peekaboo! 🐾', 2000);
     updateMoodLabel('Peeking up from the bottom of your screen!');
@@ -504,7 +802,7 @@
 
   function startZoomies() {
     closeCareDock();
-    audio.playMeow('chirp');
+    audio.playHuntChirp();
     showBubble('Zoomies!! ⚡🐾', 1800);
     startRoamWalk(null, null, true);
   }
@@ -515,27 +813,62 @@
     settings.stats.meowsHeard += 1;
     persistStats();
     showBubble('Coming!! 🧡', 2000);
-    const tx = clamp(cursor.x, 90, screenW - 90);
+    const tx = clamp(cursor.x, 95, screenW - 95);
     const ty = clamp(cursor.y + settings.size * 0.35, 140, screenH - 14);
-    startRoamWalk(tx, ty, dist(clyde.x, clyde.y, tx, ty) > 420);
+    startRoamWalk(tx, ty, dist(clyde.x, clyde.y, tx, ty) > 450);
+  }
+
+  function launchPounce(targetX, targetY, targetKind = 'mouse') {
+    clyde.state = 'hunt_pounce';
+    clyde.pounceStartX = clyde.x;
+    clyde.pounceStartY = clyde.y;
+    clyde.pounceEndX = clamp(targetX, 75, screenW - 75);
+    clyde.pounceEndY = clamp(targetY + 14, 120, screenH - 14);
+    clyde.pounceT = 0;
+    clyde.pounceDur = 0.44;
+    clyde.pounceArcH = 68;
+    clyde.pounceTarget = targetKind;
+    clyde.facingRight = targetX >= clyde.x;
+    setPose(clyde.facingRight ? 'sprint_r_4' : 'run_l_1', 40);
+    audio.playHuntChirp();
   }
 
   function chooseNextAutonomousBehavior() {
-    // Check if there is an uneaten snack/plate on screen first!
-    const edible = worldItems.find((it) => it.def.edible && it.bitesLeft > 0);
-    if (edible) {
-      clyde.activeItemId = edible.id;
-      startRoamWalk(edible.x - 52, edible.y + 16, false);
+    // 1. Live mouse active? Go hunt it!
+    if (liveMouse.active) {
+      clyde.state = 'hunt_stalk';
+      clyde.stateTimer = 2.0;
+      clyde.animClock = 0;
       return;
     }
 
-    // Check if on his green turf mat — extra chance to sprawl or nap!
+    // 2. Uneaten food on screen? Go eat it!
+    const edible = worldItems.find((it) => it.def.edible && it.bitesLeft > 0);
+    if (edible) {
+      clyde.activeItemId = edible.id;
+      startRoamWalk(edible.x - 56, edible.y + 18, false);
+      return;
+    }
+
+    // 3. Occasional surprise live mouse visit!
+    const now = performance.now();
+    if (
+      settings.autoMouse !== false &&
+      settings.roamMode !== 'cozy' &&
+      now - clyde.lastAutoMouseAt > 110000 &&
+      Math.random() < 0.25
+    ) {
+      clyde.lastAutoMouseAt = now;
+      releaseLiveMouse(false);
+      return;
+    }
+
+    // 4. On green turf mat -> love lounging/belly-up/napping!
     const turf = worldItems.find((it) => it.kind === 'turf');
     if (turf && dist(clyde.x, clyde.y, turf.x, turf.y + 20) < 95 && Math.random() < 0.65) {
-      const matPoses = ['real_splay_lounge', 'real_lounge_sun', 'belly_up_sweet', 'real_nap_toebeans'];
       clyde.state = 'nap';
       clyde.stateTimer = 11 + Math.random() * 8;
-      setPose(pick(matPoses));
+      setPose(pick(['real_splay_lounge', 'real_lounge_sun', 'nap_curled', 'belly_up_sweet']), 150);
       audio.startPurr(0.36, 'cozy');
       updateMoodLabel('Lounging on his green turf mat 🌿');
       return;
@@ -543,80 +876,48 @@
 
     if (settings.roamMode === 'cozy') {
       const r = Math.random();
-      if (r < 0.45) enterIdle(7);
-      else if (r < 0.72) startNap();
-      else if (r < 0.90) startBellyRubs();
-      else startRoamWalk(clyde.x + (Math.random() - 0.5) * 180, clyde.y + (Math.random() - 0.5) * 80, false);
+      if (r < 0.35) enterIdle(6);
+      else if (r < 0.60) startNap();
+      else if (r < 0.78) startGroom();
+      else if (r < 0.90) startStretch();
+      else startBellyRubs();
       return;
     }
 
     if (settings.roamMode === 'follow') {
-      if (dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 130) {
+      if (dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 135) {
         startRoamWalk(cursor.x, cursor.y + 60, false);
       } else {
-        enterIdle(3.5);
+        enterIdle(3.2);
       }
       return;
     }
 
-    // Full-screen free roam & bottom stroll mix
+    if (settings.roamMode === 'chase_cursor') {
+      if (now > clyde.cursorCatchCooldownUntil && dist(clyde.x, clyde.y, cursor.x, cursor.y + 30) > 95) {
+        clyde.state = 'hunt_stalk';
+        clyde.stateTimer = 1.4;
+        clyde.animClock = 0;
+        updateMoodLabel('Stalking your mouse cursor! 🖱️');
+        return;
+      }
+      enterIdle(2.2);
+      return;
+    }
+
+    // Full-screen free roam mix
     const roll = Math.random();
-    if (roll < 0.48) {
-      startRoamWalk(null, null, false);
-    } else if (roll < 0.62) {
-      enterIdle(5 + Math.random() * 4);
-    } else if (roll < 0.74) {
-      startNap();
-    } else if (roll < 0.83) {
-      startBellyRubs();
-    } else if (roll < 0.92) {
-      startPeekBottom();
-    } else {
-      startZoomies();
-    }
+    if (roll < 0.48) startRoamWalk(null, null, false);
+    else if (roll < 0.60) enterIdle(4.5 + Math.random() * 4);
+    else if (roll < 0.70) startGroom();
+    else if (roll < 0.78) startStretch();
+    else if (roll < 0.87) startNap();
+    else if (roll < 0.93) startBellyRubs();
+    else if (roll < 0.97) startPeekBottom();
+    else startZoomies();
   }
 
-  // Pick direction-authentic walking frame (NEVER mirrors Clyde's right lip spot!)
-  function pickWalkPose(vx, vy, stepIdx, fast) {
-    const ax = Math.abs(vx);
-    const ay = Math.abs(vy);
-
-    if (fast) {
-      if (vx >= 0) {
-        const rightRun = ['run_r_1', 'leap_pounce_r', 'run_r_2', 'walk_r_2'];
-        return rightRun[stepIdx % rightRun.length];
-      } else {
-        const leftRun = ['run_l_1', 'walk_l_2', 'walk_l_4', 'walk_l_5'];
-        return leftRun[stepIdx % leftRun.length];
-      }
-    }
-
-    // Walking straight downward toward viewer
-    if (vy > ax * 1.05) {
-      const downCycle = ['walk_down_1', 'walk_down_2', 'walk_down_1', 'real_walk_step'];
-      return downCycle[stepIdx % downCycle.length];
-    }
-
-    // Walking diagonally upward across the screen (glancing sweetly over shoulder)
-    if (vy < -ax * 0.75) {
-      if (vx >= 0) {
-        return stepIdx % 3 === 0 ? 'walk_r_5' : 'walk_up_r';
-      } else {
-        return stepIdx % 3 === 0 ? 'walk_l_1' : 'walk_up_l';
-      }
-    }
-
-    // Walking right vs left
-    if (vx >= 0) {
-      const rightCycle = ['walk_r_1', 'walk_r_2', 'walk_r_3', 'walk_r_4', 'walk_r_5', 'walk_r_6', 'walk_r_7', 'walk_r_3'];
-      return rightCycle[stepIdx % rightCycle.length];
-    } else {
-      const leftCycle = ['walk_l_1', 'walk_l_2', 'walk_l_3', 'walk_l_4', 'walk_l_5', 'walk_l_2'];
-      return leftCycle[stepIdx % leftCycle.length];
-    }
-  }
-
-  // === MAIN ANIMATION LOOP ===
+  // === MAIN ANIMATION LOOP (60fps Fluid Physics & Crossfade) ===
   let lastFrameTime = performance.now();
 
   function tick(now) {
@@ -624,111 +925,160 @@
     lastFrameTime = now;
 
     clyde.animClock += dt;
-    clyde.breathPhase += dt * 2.1;
+    clyde.breathPhase += dt * 2.0;
 
-    // Update catnip mouse physics if tossed
-    for (const item of worldItems) {
-      if (item.kind === 'mouse' && !item.dragging) {
-        item.x += item.vx * dt;
-        item.y += item.vy * dt;
-        item.vx *= Math.pow(0.24, dt);
-        item.vy *= Math.pow(0.24, dt);
-        if (item.x < 50) { item.x = 50; item.vx = Math.abs(item.vx) * 0.75; }
-        if (item.x > screenW - 50) { item.x = screenW - 50; item.vx = -Math.abs(item.vx) * 0.75; }
-        if (item.y < 80) { item.y = 80; item.vy = Math.abs(item.vy) * 0.75; }
-        if (item.y > screenH - 40) { item.y = screenH - 40; item.vy = -Math.abs(item.vy) * 0.75; }
-        item.el.style.left = `${item.x}px`;
-        item.el.style.top = `${item.y}px`;
-      }
-    }
+    // Keep displaySize exact per pose (zero scale-drift mismatch!)
+    displaySize = getTargetSpriteSize();
 
-    // Occasional gentle ambient meow when awake and hanging out
+    // Update live scurrying mouse if active
+    updateLiveMouse(dt, now);
+
+    // Occasional gentle ambient meow
     if (
       settings.soundEnabled &&
       (clyde.state === 'idle' || clyde.state === 'walk') &&
-      now - clyde.lastRandomMeowAt > 48000 &&
+      now - clyde.lastRandomMeowAt > 52000 &&
       Math.random() < 0.004
     ) {
       clyde.lastRandomMeowAt = now;
       audio.playMeow('sweet');
       if (clyde.state === 'idle') {
-        setPose('idle_meow');
+        setPose('idle_meow', 90);
         setTimeout(() => {
-          if (clyde.state === 'idle') setPose('idle_sit');
+          if (clyde.state === 'idle') setPose('idle_sit', 110);
         }, 1100);
       }
     }
 
-    // State updates
+    // === STATE EXECUTION ===
     if (clyde.isDragging) {
-      setPose('belly_up_rub_bliss');
+      setPose('belly_up_rub_bliss', 90);
+      clyde.airHeight = 0;
     } else if (activeTool && activeTool.type === 'purrpop') {
       updatePurrPopInteraction(dt, now);
     } else if (activeTool && activeTool.type === 'laser') {
       updateLaserChase(dt);
     } else if (clyde.state === 'showcase') {
-      // Holding user-selected pose from the 50-Pose Gallery
       clyde.stateTimer -= dt;
       if (clyde.stateTimer <= 0) enterIdle(5);
+    } else if (clyde.state === 'hunt_spot') {
+      clyde.stateTimer -= dt;
+      if (clyde.stateTimer <= 0) {
+        clyde.state = 'hunt_stalk';
+        clyde.stateTimer = 1.6 + Math.random() * 0.8;
+        clyde.animClock = 0;
+        setPose('hunt_stalk', 110);
+        updateMoodLabel('Crouching low — stalking the mouse...');
+      }
+    } else if (clyde.state === 'hunt_stalk') {
+      updateHuntStalk(dt);
+    } else if (clyde.state === 'hunt_wiggle') {
+      clyde.stateTimer -= dt;
+      setPose(clyde.facingRight ? 'hunt_stalk' : 'hunt_wiggle');
+      if (clyde.stateTimer <= 0) {
+        clyde.state = 'hunt_chase';
+        clyde.stateTimer = 14;
+        clyde.animClock = 0;
+        if (liveMouse.active) audio.playMouseSqueak(false);
+        showBubble('Pounce time!! ⚡🐭', 1400);
+        updateMoodLabel('Sprinting after the mouse!!');
+      }
+    } else if (clyde.state === 'hunt_chase') {
+      updateHuntChase(dt);
+    } else if (clyde.state === 'hunt_pounce') {
+      updateHuntPounce(dt);
+    } else if (clyde.state === 'mouse_caught_pin') {
+      clyde.stateTimer -= dt;
+      setPose('mouse_caught_pin', 100);
+      if (Math.random() < dt * 1.4) {
+        spawnHearts(clyde.x, clyde.y - displaySize * 0.68, 1);
+      }
+      if (clyde.stateTimer <= 0) {
+        // Proudly pick up the mouse in his mouth and trot over to show it off to you!
+        clyde.state = 'mouse_caught_carry';
+        clyde.animClock = 0;
+        clyde.stateTimer = 4.6;
+        const giftX = clamp(cursor.x + (clyde.x > cursor.x ? 90 : -90), 110, screenW - 110);
+        const giftY = clamp(cursor.y + 80, 150, screenH - 20);
+        planCurvedPath(giftX, giftY, 138);
+        setPose('mouse_caught_carry', 110);
+        showBubble('Bringing my catch to you!! 🐭🧡', 2800);
+        updateMoodLabel('Proudly carrying his caught mouse to you!');
+      }
+    } else if (clyde.state === 'mouse_caught_carry') {
+      updateMouseVictoryCarry(dt);
     } else if (clyde.state === 'pet') {
       clyde.stateTimer -= dt;
       const petCycle = ['pet_lean_arch', 'pet_purr_melt'];
-      setPose(petCycle[Math.floor(clyde.animClock / 1.4) % petCycle.length]);
+      setPose(petCycle[Math.floor(clyde.animClock / 1.5) % petCycle.length], 150);
       if (now - clyde.lastPetAt > 1400 && clyde.stateTimer <= 0) {
         audio.stopPurr(0.8);
         enterIdle(5);
       }
     } else if (clyde.state === 'belly') {
       clyde.stateTimer -= dt;
-      const bellyFrames = ['belly_up_sweet', 'belly_up_rub_bliss'];
-      setPose(bellyFrames[Math.floor(clyde.animClock / 1.6) % bellyFrames.length]);
-      if (Math.random() < dt * 0.9) {
-        spawnHearts(clyde.x, clyde.y - settings.size * 0.65, 1);
-      }
+      setPose(Math.floor(clyde.animClock / 1.7) % 2 === 0 ? 'belly_up_sweet' : 'belly_up_rub_bliss', 160);
+      if (Math.random() < dt * 0.9) spawnHearts(clyde.x, clyde.y - displaySize * 0.55, 1);
       if (clyde.stateTimer <= 0) {
         audio.stopPurr(0.8);
-        enterIdle(5);
+        startStretch();
+      }
+    } else if (clyde.state === 'stretch') {
+      clyde.stateTimer -= dt;
+      if (clyde.stateTimer <= 0) {
+        audio.stopPurr(0.7);
+        enterIdle(4);
+      }
+    } else if (clyde.state === 'groom') {
+      clyde.stateTimer -= dt;
+      if (Math.random() < dt * 1.1) audio.playLick();
+      if (clyde.stateTimer <= 0) {
+        audio.stopPurr(0.7);
+        enterIdle(4.5);
       }
     } else if (clyde.state === 'nap') {
       clyde.stateTimer -= dt;
-      if (Math.random() < dt * 0.65) {
-        spawnParticle(clyde.x + 28, clyde.y - settings.size * 0.62, '💤', {
-          size: 14,
-          dx: 18,
-          dy: -48,
-          dur: 1.9,
+      if (clyde.animClock > 4.5 && currentPoseId === 'loaf_awake') {
+        setPose('nap_curled', 220);
+      }
+      if (Math.random() < dt * 0.6) {
+        spawnParticle(clyde.x + 28, clyde.y - displaySize * 0.56, '💤', {
+          size: 14, dx: 18, dy: -46, dur: 1.9,
         });
       }
       if (clyde.stateTimer <= 0) {
         audio.stopPurr(0.9);
-        enterIdle(4);
+        startStretch(); // Real cats always do a big stretch right after waking up!
       }
     } else if (clyde.state === 'peek') {
       clyde.stateTimer -= dt;
       const peekCycle = ['peek_alert', 'peek_tilt', 'peek_meow', 'peek_bliss'];
-      const pIdx = Math.floor(clyde.animClock / 1.55) % peekCycle.length;
-      setPose(peekCycle[pIdx]);
+      setPose(peekCycle[Math.floor(clyde.animClock / 1.55) % peekCycle.length], 130);
       if (clyde.stateTimer <= 0) {
         clyde.y = screenH - 18;
-        startRoamWalk(null, screenH - 120, false);
+        startRoamWalk(null, screenH - 140, false);
       }
     } else if (clyde.state === 'eat_item') {
       updateEatItem(dt, now);
-    } else if (clyde.state === 'play_mouse') {
-      updateMousePlay(dt);
     } else if (clyde.state === 'walk' || clyde.state === 'zoomies') {
-      updateWalkState(dt);
+      updateCurvedWalk(dt);
     } else {
       // Idle
       clyde.stateTimer -= dt;
-      if (clyde.animClock > 2.4) {
+      if (clyde.animClock > 2.8) {
         clyde.animClock = 0;
-        const idleVariety = ['idle_sit', 'idle_tilt', 'idle_slowblink', 'real_sit_tailout', 'paw_wave_beg'];
-        setPose(pick(idleVariety));
+        setPose(pick(['idle_sit', 'idle_tilt', 'idle_slowblink', 'loaf_awake', 'paw_wave_beg']), 140);
       }
-      // In follow-cursor mode, move toward cursor when far
-      if (settings.roamMode === 'follow' && dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 150) {
+      if (settings.roamMode === 'follow' && dist(clyde.x, clyde.y, cursor.x, cursor.y + 60) > 145) {
         startRoamWalk(cursor.x, cursor.y + 60, false);
+      } else if (
+        settings.roamMode === 'chase_cursor' &&
+        now > clyde.cursorCatchCooldownUntil &&
+        dist(clyde.x, clyde.y, cursor.x, cursor.y + 30) > 105
+      ) {
+        clyde.state = 'hunt_stalk';
+        clyde.stateTimer = 1.1;
+        clyde.animClock = 0;
       } else if (clyde.stateTimer <= 0) {
         chooseNextAutonomousBehavior();
       }
@@ -736,7 +1086,6 @@
 
     renderClydeTransform(now);
 
-    // Push live hit-test rectangles to Electron main process for rock-solid click-through
     if (now - lastHitSync > 40) {
       lastHitSync = now;
       syncHitRegions();
@@ -745,21 +1094,34 @@
     requestAnimationFrame(tick);
   }
 
-  function updateWalkState(dt) {
+  function updateCurvedWalk(dt) {
     const fast = clyde.state === 'zoomies' || performance.now() < clyde.catnipBoostUntil;
-    const speed = fast ? 310 : 122;
+    const remainingDist = (1 - clyde.pathT) * clyde.pathLen;
 
-    if (clyde.targetX == null || clyde.targetY == null) {
-      enterIdle();
-      return;
+    // Smooth ease-in acceleration & ease-out deceleration!
+    let desiredSpeed = fast ? 315 : clyde.pathSpeed;
+    if (remainingDist < 75) {
+      desiredSpeed = Math.max(42, desiredSpeed * (remainingDist / 75));
     }
+    clyde.currentSpeed = lerp(clyde.currentSpeed, desiredSpeed, clamp(dt * 6.5, 0, 1));
 
-    const dx = clyde.targetX - clyde.x;
-    const dy = clyde.targetY - clyde.y;
-    const d = Math.hypot(dx, dy);
+    const prevX = clyde.x;
+    const prevY = clyde.y;
+    const stepT = (clyde.currentSpeed * dt) / Math.max(1, clyde.pathLen);
+    clyde.pathT = Math.min(1, clyde.pathT + stepT);
 
-    if (d < 14) {
-      // Arrived! Check if we walked to an edible item!
+    const pt = evalBezier(clyde.pathT);
+    clyde.x = clamp(pt.x, 65, screenW - 65);
+    clyde.y = clamp(pt.y, 110, screenH - 10);
+    clyde.vx = (clyde.x - prevX) / Math.max(0.001, dt);
+    clyde.vy = (clyde.y - prevY) / Math.max(0.001, dt);
+    const moved = dist(prevX, prevY, clyde.x, clyde.y);
+
+    updateLocomotionPose(clyde.vx, clyde.vy, moved, fast);
+    clyde.stateTimer -= dt;
+
+    if (clyde.pathT >= 0.995 || clyde.stateTimer <= 0) {
+      clyde.currentSpeed = 0;
       if (clyde.activeItemId != null) {
         const it = worldItems.find((w) => w.id === clyde.activeItemId);
         if (it && it.def.edible && it.bitesLeft > 0) {
@@ -771,27 +1133,163 @@
           return;
         }
       }
-      // If zoomies, do 1-2 extra playful dashes!
       if (clyde.state === 'zoomies' && clyde.stateTimer > 1.8) {
         startRoamWalk(null, null, true);
         return;
       }
       enterIdle();
+    }
+  }
+
+  function updateHuntStalk(dt) {
+    const isMouse = liveMouse.active;
+    const tx = isMouse ? liveMouse.x : cursor.x;
+    const ty = isMouse ? liveMouse.y + 12 : cursor.y + 30;
+    const dx = tx - clyde.x;
+    const dy = ty - clyde.y;
+    const d = Math.hypot(dx, dy);
+
+    // Face directly toward the mouse without mirroring Clyde's signature lip spot!
+    clyde.facingRight = dx >= 0;
+    setPose(clyde.facingRight ? 'hunt_stalk' : 'hunt_wiggle');
+    if (d > 140) {
+      const stalkSpeed = 68;
+      clyde.vx = (dx / d) * stalkSpeed;
+      clyde.vy = (dy / d) * stalkSpeed;
+      clyde.x = clamp(clyde.x + clyde.vx * dt, 70, screenW - 70);
+      clyde.y = clamp(clyde.y + clyde.vy * dt, 115, screenH - 12);
+    } else {
+      clyde.vx = 0;
+      clyde.vy = 0;
+    }
+
+    clyde.stateTimer -= dt;
+    if (clyde.stateTimer <= 0 || d < 190) {
+      clyde.state = 'hunt_wiggle';
+      clyde.stateTimer = 0.82;
+      clyde.animClock = 0;
+      clyde.vx = 0;
+      clyde.vy = 0;
+      setPose(clyde.facingRight ? 'hunt_stalk' : 'hunt_wiggle');
+      updateMoodLabel('Butt-wiggling — about to pounce!!');
+    }
+  }
+
+  function updateHuntChase(dt) {
+    const isMouse = liveMouse.active;
+    if (!isMouse && settings.roamMode !== 'chase_cursor') {
+      enterIdle(4);
       return;
     }
 
-    clyde.vx = (dx / d) * speed;
-    clyde.vy = (dy / d) * speed;
+    // Predictive lead intercept so Clyde cuts off the fleeing mouse like a real predator!
+    const leadX = isMouse ? liveMouse.x + liveMouse.vx * 0.18 : cursor.x;
+    const leadY = isMouse ? liveMouse.y + liveMouse.vy * 0.18 + 14 : cursor.y + 30;
+    const rawDist = isMouse
+      ? dist(clyde.x, clyde.y, liveMouse.x, liveMouse.y + 12)
+      : dist(clyde.x, clyde.y, cursor.x, cursor.y + 30);
+
+    // Close enough -> LAUNCH AIRBORNE POUNCE TO CATCH IT!!
+    if (rawDist < 155) {
+      launchPounce(isMouse ? liveMouse.x : cursor.x, isMouse ? liveMouse.y : cursor.y, isMouse ? 'mouse' : 'cursor');
+      return;
+    }
+
+    const dx = leadX - clyde.x;
+    const dy = leadY - clyde.y;
+    const d = Math.max(1, Math.hypot(dx, dy));
+    const sprintSpeed = isMouse ? 445 : 335;
+    clyde.vx = lerp(clyde.vx, (dx / d) * sprintSpeed, clamp(dt * 10, 0, 1));
+    clyde.vy = lerp(clyde.vy, (dy / d) * sprintSpeed, clamp(dt * 10, 0, 1));
+
+    const ox = clyde.x;
+    const oy = clyde.y;
     clyde.x = clamp(clyde.x + clyde.vx * dt, 65, screenW - 65);
-    clyde.y = clamp(clyde.y + clyde.vy * dt, 100, screenH - 8);
+    clyde.y = clamp(clyde.y + clyde.vy * dt, 110, screenH - 12);
+    const moved = dist(ox, oy, clyde.x, clyde.y);
+
+    updateLocomotionPose(clyde.vx, clyde.vy, moved, true);
+    clyde.stateTimer -= dt;
+    if (clyde.stateTimer <= 0) {
+      if (isMouse) launchPounce(liveMouse.x, liveMouse.y, 'mouse');
+      else enterIdle(4);
+    }
+  }
+
+  function updateHuntPounce(dt) {
+    clyde.pounceT = Math.min(1, clyde.pounceT + dt / clyde.pounceDur);
+    // Home slightly onto live mouse during first half of leap so catch feels crisp & accurate!
+    if (clyde.pounceTarget === 'mouse' && liveMouse.active && clyde.pounceT < 0.72) {
+      clyde.pounceEndX = lerp(clyde.pounceEndX, liveMouse.x, clamp(dt * 12, 0, 1));
+      clyde.pounceEndY = lerp(clyde.pounceEndY, liveMouse.y + 14, clamp(dt * 12, 0, 1));
+    }
+
+    // Ease-out horizontal + smooth parabolic arc vertically!
+    const ease = 1 - Math.pow(1 - clyde.pounceT, 2);
+    clyde.x = lerp(clyde.pounceStartX, clyde.pounceEndX, ease);
+    clyde.y = lerp(clyde.pounceStartY, clyde.pounceEndY, ease);
+    clyde.airHeight = Math.sin(clyde.pounceT * Math.PI) * clyde.pounceArcH;
+
+    if (clyde.pounceT >= 1) {
+      clyde.airHeight = 0;
+      clyde.vx = 0;
+      clyde.vy = 0;
+
+      if (clyde.pounceTarget === 'mouse' && liveMouse.active) {
+        // CAUGHT THE MOUSE!!
+        hideLiveMouse();
+        audio.playMouseSqueak(true);
+        setTimeout(() => audio.playMeow('sweet'), 240);
+        audio.startPurr(0.85, 'happy');
+        spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 6);
+        spawnParticle(clyde.x, clyde.y - displaySize * 0.85, '🏆', { size: 22, dy: -55, dur: 1.6 });
+
+        settings.stats.miceCaught = (settings.stats.miceCaught || 0) + 1;
+        persistStats();
+
+        clyde.state = 'mouse_caught_pin';
+        clyde.stateTimer = 2.7;
+        clyde.animClock = 0;
+        setPose('mouse_caught_pin', 75);
+        showBubble('I caught the mouse!! 🐭🏆', 2700);
+        updateMoodLabel('Caught the mouse under his paw!! 🏆');
+      } else {
+        // Tagged the user's computer mouse cursor!
+        clyde.cursorCatchCooldownUntil = performance.now() + 6500;
+        audio.playMeow('chirp');
+        spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 4);
+        setPose('paw_wave_beg', 80);
+        showBubble('Got your mouse cursor!! 🐾🧡', 2200);
+        clyde.state = 'idle';
+        clyde.stateTimer = 3.5;
+        updateMoodLabel('Playfully tagged your cursor!');
+      }
+    }
+  }
+
+  function updateMouseVictoryCarry(dt) {
+    const prevX = clyde.x;
+    const prevY = clyde.y;
+    const stepT = (clyde.pathSpeed * dt) / Math.max(1, clyde.pathLen);
+    clyde.pathT = Math.min(1, clyde.pathT + stepT);
+    const pt = evalBezier(clyde.pathT);
+    clyde.x = clamp(pt.x, 75, screenW - 75);
+    clyde.y = clamp(pt.y, 120, screenH - 12);
+    clyde.vx = (clyde.x - prevX) / Math.max(0.001, dt);
+    clyde.vy = (clyde.y - prevY) / Math.max(0.001, dt);
     clyde.stateTimer -= dt;
 
-    const frameRate = fast ? 0.14 : 0.21;
-    const stepIdx = Math.floor(clyde.animClock / frameRate);
-    setPose(pickWalkPose(clyde.vx, clyde.vy, stepIdx, fast));
+    setPose('mouse_caught_carry', 90);
+    if (Math.random() < dt * 1.1) {
+      spawnHearts(clyde.x, clyde.y - displaySize * 0.72, 1);
+    }
 
-    if (clyde.stateTimer <= 0) {
-      enterIdle();
+    if (clyde.pathT >= 0.99 || clyde.stateTimer <= 0) {
+      clyde.vx = 0;
+      clyde.vy = 0;
+      audio.playMeow('sweet');
+      showBubble('A gift for you!! 🧡🐾', 2600);
+      startGroom();
     }
   }
 
@@ -802,47 +1300,36 @@
     const desiredY = clamp(cursor.y + settings.size * 0.72, 130, screenH - 12);
     const dWalk = dist(clyde.x, clyde.y, desiredX, desiredY);
 
-    if (dMouth < Math.max(82, settings.size * 0.46)) {
-      // Right at Clyde's nose — LICKING THE PURR POP!!
+    if (dMouth < Math.max(88, settings.size * 0.48)) {
       clyde.vx = 0;
       clyde.vy = 0;
-      audio.startPurr(0.75, 'happy');
+      audio.startPurr(0.76, 'happy');
 
       const lickFrames = [
-        'purrpop_sniff',
-        'purrpop_lick_1',
-        'purrpop_lick_bliss',
-        'purrpop_lick_2',
-        'purrpop_lick_scrunch',
-        'purrpop_lick_1',
-        'purrpop_lick_bliss',
+        'purrpop_sniff', 'purrpop_lick_1', 'purrpop_lick_bliss',
+        'purrpop_lick_2', 'purrpop_lick_scrunch', 'purrpop_lick_1', 'purrpop_lick_bliss',
       ];
-      const fIdx = Math.floor(clyde.animClock / 0.28) % lickFrames.length;
-      setPose(lickFrames[fIdx]);
+      setPose(lickFrames[Math.floor(clyde.animClock / 0.28) % lickFrames.length], 65);
 
-      if (now - activeTool.lastLickAt > 440) {
+      if (now - activeTool.lastLickAt > 430) {
         activeTool.lastLickAt = now;
         activeTool.licksLeft -= 1;
         audio.playLick();
         spawnCrumbs(cursor.x, cursor.y, 3);
-        if (activeTool.licksLeft % 2 === 0) {
-          spawnHearts(mouth.x, mouth.y - 18, 2);
-        }
+        if (activeTool.licksLeft % 2 === 0) spawnHearts(mouth.x, mouth.y - 18, 2);
 
-        // Visually nibble down the Purr Pop!
         const ratio = Math.max(0.22, activeTool.licksLeft / activeTool.licksTotal);
         purrPopFill.style.width = `${Math.round((activeTool.licksLeft / activeTool.licksTotal) * 100)}%`;
         heldPurrPopImg.style.transform = `scale(${0.62 + ratio * 0.38}) rotate(${(Math.random() - 0.5) * 10}deg)`;
 
         if (activeTool.licksLeft <= 0) {
-          // Finished the Purr Pop!!
           const wasCatnip = activeTool.flavor === 'catnip';
           settings.stats.purrPopsFed += 1;
           persistStats();
           stopActiveTool(true);
-          setPose('purrpop_lip_lick');
+          setPose('purrpop_lip_lick', 80);
           audio.playMeow('sweet');
-          spawnHearts(clyde.x, clyde.y - settings.size * 0.65, 6);
+          spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 6);
           showBubble(
             wasCatnip ? 'Best Catnip Purr Pop ever!! 🌿⚡' : 'Mmm!! Best Purr Pop ever!! 🧡🍭',
             3000
@@ -851,31 +1338,25 @@
             clyde.catnipBoostUntil = performance.now() + 9000;
             setTimeout(() => startZoomies(), 1400);
           } else {
-            clyde.state = 'idle';
-            clyde.stateTimer = 4.5;
-            setTimeout(() => {
-              if (clyde.state === 'idle') setPose('purrpop_lip_lick_alert');
-            }, 900);
+            setTimeout(() => startGroom(), 1400);
           }
           updateMoodLabel('So happy after his Purr Pop! 🧡');
         }
       }
-    } else if (dWalk > 28) {
-      // Clyde eagerly trots right over to your Purr Pop anywhere on screen!
+    } else if (dWalk > 30) {
       audio.stopPurr(0.4);
-      const speed = 195;
+      const speed = dWalk > 280 ? 230 : 155;
       const dx = desiredX - clyde.x;
       const dy = desiredY - clyde.y;
       const d = Math.hypot(dx, dy);
-      clyde.vx = (dx / d) * speed;
-      clyde.vy = (dy / d) * speed;
+      clyde.vx = lerp(clyde.vx, (dx / d) * speed, clamp(dt * 8, 0, 1));
+      clyde.vy = lerp(clyde.vy, (dy / d) * speed, clamp(dt * 8, 0, 1));
+      const ox = clyde.x, oy = clyde.y;
       clyde.x = clamp(clyde.x + clyde.vx * dt, 70, screenW - 70);
-      clyde.y = clamp(clyde.y + clyde.vy * dt, 110, screenH - 10);
-      const stepIdx = Math.floor(clyde.animClock / 0.16);
-      setPose(pickWalkPose(clyde.vx, clyde.vy, stepIdx, d > 260));
+      clyde.y = clamp(clyde.y + clyde.vy * dt, 115, screenH - 12);
+      updateLocomotionPose(clyde.vx, clyde.vy, dist(ox, oy, clyde.x, clyde.y), d > 310);
     } else {
-      // Sitting right under the Purr Pop, sniffing eagerly upward!
-      setPose(Math.floor(clyde.animClock / 0.9) % 2 === 0 ? 'purrpop_sniff' : 'paw_wave_beg');
+      setPose(Math.floor(clyde.animClock / 0.9) % 2 === 0 ? 'purrpop_sniff' : 'paw_wave_beg', 100);
     }
   }
 
@@ -886,18 +1367,18 @@
     const dy = ty - clyde.y;
     const d = Math.hypot(dx, dy);
 
-    if (d > 42) {
-      const speed = Math.min(390, 180 + d * 0.55);
-      clyde.vx = (dx / d) * speed;
-      clyde.vy = (dy / d) * speed;
+    if (d > 48) {
+      const speed = Math.min(395, 165 + d * 0.6);
+      clyde.vx = lerp(clyde.vx, (dx / d) * speed, clamp(dt * 9, 0, 1));
+      clyde.vy = lerp(clyde.vy, (dy / d) * speed, clamp(dt * 9, 0, 1));
+      const ox = clyde.x, oy = clyde.y;
       clyde.x = clamp(clyde.x + clyde.vx * dt, 65, screenW - 65);
-      clyde.y = clamp(clyde.y + clyde.vy * dt, 105, screenH - 8);
-      const stepIdx = Math.floor(clyde.animClock / 0.13);
-      setPose(pickWalkPose(clyde.vx, clyde.vy, stepIdx, d > 110));
+      clyde.y = clamp(clyde.y + clyde.vy * dt, 105, screenH - 10);
+      updateLocomotionPose(clyde.vx, clyde.vy, dist(ox, oy, clyde.x, clyde.y), d > 135);
     } else {
       clyde.vx = 0;
       clyde.vy = 0;
-      setPose(Math.floor(clyde.animClock / 0.25) % 2 === 0 ? 'paw_wave_beg' : 'leap_pounce_r');
+      setPose(Math.floor(clyde.animClock / 0.34) % 2 === 0 ? 'paw_wave_beg' : 'hunt_stalk', 80);
     }
   }
 
@@ -906,16 +1387,16 @@
     const it = worldItems.find((w) => w.id === clyde.activeItemId);
     if (!it || it.bitesLeft <= 0) {
       audio.stopPurr(0.7);
-      enterIdle(4);
+      startGroom();
       return;
     }
 
     const isBowl = it.def.eatType === 'bowl';
     if (isBowl) {
-      setPose(Math.floor(clyde.animClock / 0.42) % 2 === 0 ? 'eat_bowl_1' : 'eat_bowl_2');
+      setPose(Math.floor(clyde.animClock / 0.44) % 2 === 0 ? 'eat_bowl_1' : 'eat_bowl_2', 90);
     } else {
       const snackCycle = ['real_sniff_floor', 'eat_crunch', 'eat_crunch', 'purrpop_lip_lick'];
-      setPose(snackCycle[Math.floor(clyde.animClock / 0.55) % snackCycle.length]);
+      setPose(snackCycle[Math.floor(clyde.animClock / 0.56) % snackCycle.length], 100);
     }
 
     if (now - lastBiteAt > 580) {
@@ -924,13 +1405,13 @@
       if (isBowl) audio.playLick();
       else audio.playCrunch();
       spawnCrumbs(it.x, it.y - 8, 3);
-      if (it.bitesLeft % 2 === 0) spawnHearts(clyde.x, clyde.y - settings.size * 0.6, 1);
+      if (it.bitesLeft % 2 === 0) spawnHearts(clyde.x, clyde.y - displaySize * 0.6, 1);
 
       const remain = Math.max(0.25, it.bitesLeft / it.bitesTotal);
       if (!isBowl) {
         it.el.style.transform = `translate(-50%, -50%) scale(${0.55 + remain * 0.45})`;
       } else {
-        it.el.style.opacity = `${0.5 + remain * 0.5}`;
+        it.el.style.opacity = `${0.52 + remain * 0.48}`;
       }
 
       if (it.bitesLeft <= 0) {
@@ -939,87 +1420,82 @@
         persistStats();
         audio.stopPurr(0.8);
         audio.playMeow('sweet');
-        setPose('purrpop_lip_lick');
-        spawnHearts(clyde.x, clyde.y - settings.size * 0.65, 5);
-        showBubble(isBowl ? 'Clean plate!! Thank you!! 🧡' : 'Crunchy & delicious!! 🐾', 2600);
-        clyde.state = 'idle';
-        clyde.stateTimer = 4.5;
-        setTimeout(() => {
-          if (clyde.state === 'idle') setPose('paw_wave_beg');
-        }, 1200);
+        setPose('purrpop_lip_lick', 90);
+        spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 5);
+        showBubble(isBowl ? 'Clean green plate!! Thank you!! 🧡' : 'Crunchy & delicious!! 🐾', 2600);
+        setTimeout(() => startGroom(), 1400);
         updateMoodLabel('Full & happy tummy!');
       }
     }
   }
 
-  function updateMousePlay(dt) {
-    const toy = worldItems.find((w) => w.id === clyde.activeItemId && w.def.toy);
-    if (!toy) {
-      enterIdle(4);
-      return;
-    }
-    const d = dist(clyde.x, clyde.y, toy.x, toy.y + 18);
-    clyde.stateTimer -= dt;
-    if (d > 58) {
-      const speed = 265;
-      const dx = toy.x - clyde.x;
-      const dy = toy.y + 18 - clyde.y;
-      clyde.vx = (dx / d) * speed;
-      clyde.vy = (dy / d) * speed;
-      clyde.x = clamp(clyde.x + clyde.vx * dt, 70, screenW - 70);
-      clyde.y = clamp(clyde.y + clyde.vy * dt, 110, screenH - 10);
-      setPose(pickWalkPose(clyde.vx, clyde.vy, Math.floor(clyde.animClock / 0.14), true));
-    } else {
-      // Bat the mouse across the screen!
-      setPose('paw_wave_beg');
-      const ang = Math.random() * Math.PI * 2;
-      toy.vx = Math.cos(ang) * (240 + Math.random() * 180);
-      toy.vy = Math.sin(ang) * (180 + Math.random() * 140);
-      audio.playSoftPop();
-      spawnHearts(toy.x, toy.y, 1);
-    }
-    if (clyde.stateTimer <= 0) {
-      clyde.activeItemId = null;
-      enterIdle(5);
-    }
-  }
-
+  // Smooth lifelike feline transform (NO cartoon frog-hopping!)
   function renderClydeTransform(now) {
-    const sz = getSpriteSize();
+    const sz = Math.round(displaySize);
+    clydeWrap.style.width = `${sz}px`;
+    clydeWrap.style.height = `${sz}px`;
+
+    const pose = POSE_MAP[currentPoseId] || POSES[0];
+    const sw = pose.shadowW || 0;
+    if (sw <= 0) {
+      clydeShadow.style.opacity = '0';
+    } else {
+      const airFactor = clamp(1 - clyde.airHeight / 130, 0.35, 1);
+      clydeShadow.style.opacity = clyde.isDragging ? '0.16' : (0.95 * airFactor).toFixed(2);
+      clydeShadow.style.width = `${Math.round(sz * sw * airFactor)}px`;
+    }
+
     const left = Math.round(clyde.x - sz / 2);
     const top = Math.round(clyde.y - sz);
     clydeWrap.style.transform = `translate3d(${left}px, ${top}px, 0)`;
 
-    // Subtle lifelike breathing, soft walk bob, or gentle swing when carried!
     let scaleX = 1;
     let scaleY = 1;
-    let bobY = 0;
+    let offsetX = 0;
+    let offsetY = -clyde.airHeight;
     let tiltDeg = 0;
 
     if (clyde.isDragging) {
-      tiltDeg = clamp(clyde.vx * 0.04, -10, 10);
+      tiltDeg = clamp(clyde.vx * 0.035, -9, 9);
       scaleY = 1.03;
-    } else if (clyde.state === 'walk' || clyde.state === 'zoomies' || clyde.state === 'play_mouse') {
-      const freq = clyde.state === 'zoomies' ? 14 : 9.5;
-      bobY = -Math.abs(Math.sin(clyde.animClock * freq)) * (clyde.state === 'zoomies' ? 11 : 4.5);
-      if (clyde.poseId === 'leap_pounce_r') bobY -= 14;
+    } else if (clyde.state === 'hunt_pounce') {
+      // Natural airborne leap pitch (tilts up on ascent, dips gently on landing!)
+      tiltDeg = (0.5 - clyde.pounceT) * 18 * (clyde.facingRight ? -1 : 1);
+    } else if (clyde.state === 'hunt_wiggle') {
+      // Iconic adorable cat butt-wiggle shimmy!
+      offsetX = Math.sin(now * 0.042) * 4.2;
+      tiltDeg = Math.sin(now * 0.042) * 2.4;
+      scaleY = 0.98 + Math.abs(Math.sin(now * 0.042)) * 0.02;
+    } else if (clyde.state === 'walk' || clyde.state === 'mouse_caught_carry') {
+      // Head-steady feline stride — tiny 1.3px natural shoulder cadence (NO cartoon bounce!)
+      const stridePhase = (clyde.strideDist / (settings.size * 0.44)) * Math.PI * 2;
+      offsetY += Math.sin(stridePhase) * 1.3;
+      tiltDeg = clamp(clyde.vy * 0.012, -2.5, 2.5) * (clyde.facingRight ? 1 : -1);
+    } else if (clyde.state === 'zoomies' || clyde.state === 'hunt_chase') {
+      const stridePhase = (clyde.strideDist / (settings.size * 0.55)) * Math.PI * 2;
+      offsetY += -Math.abs(Math.sin(stridePhase)) * 5.0;
+      tiltDeg = clamp(clyde.vy * 0.018, -4.5, 4.5) * (clyde.facingRight ? 1 : -1);
     } else if (clyde.state === 'nap' || clyde.state === 'belly') {
-      const b = Math.sin(clyde.breathPhase * 0.75);
-      scaleX = 1 + b * 0.015;
-      scaleY = 1 - b * 0.014;
+      const b = Math.sin(clyde.breathPhase * 0.72);
+      scaleX = 1 + b * 0.014;
+      scaleY = 1 - b * 0.013;
+    } else if (clyde.state === 'stretch') {
+      const s = Math.sin(Math.min(Math.PI, (clyde.animClock / 3.2) * Math.PI));
+      scaleX = 1 + s * 0.045;
+      scaleY = 1 - s * 0.025;
     } else if (clyde.state === 'pet' || clyde.state === 'eat_purrpop') {
-      const purrVib = Math.sin(now * 0.032) * 0.008;
+      const purrVib = Math.sin(now * 0.032) * 0.007;
       scaleX = 1 + purrVib;
-      scaleY = 1 - purrVib * 0.7;
+      scaleY = 1 - purrVib * 0.6;
     } else {
       const b = Math.sin(clyde.breathPhase);
-      scaleY = 1 + b * 0.011;
+      scaleY = 1 + b * 0.009;
     }
 
-    clydeImg.style.transform = `translate3d(0, ${bobY.toFixed(1)}px, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)}) rotate(${tiltDeg.toFixed(1)}deg)`;
+    spriteStack.style.transform = `translate3d(${offsetX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) scale(${scaleX.toFixed(4)}, ${scaleY.toFixed(4)}) rotate(${tiltDeg.toFixed(1)}deg)`;
   }
 
-  // === DIRECT INTERACTION WITH CLYDE (Click, Double-Click, Petting, Drag, Right-Click) ===
+  // === DIRECT INTERACTION WITH CLYDE ===
   let pointerDown = false;
   let pointerMoved = false;
   let downX = 0;
@@ -1048,8 +1524,7 @@
   window.addEventListener('mousemove', (e) => {
     handleCursorPosition(e.clientX, e.clientY);
     if (!pointerDown) return;
-    const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-    if (moved > 8) {
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) {
       if (!clyde.isDragging) {
         clyde.isDragging = true;
         clydeWrap.classList.add('dragging');
@@ -1078,7 +1553,6 @@
     if (!pointerMoved) {
       const now = performance.now();
       if (now - lastClickTime < 340) {
-        // Double-click -> Belly Rubs!!
         lastClickTime = 0;
         startBellyRubs();
       } else {
@@ -1086,11 +1560,9 @@
         audio.playMeow('sweet');
         settings.stats.meowsHeard += 1;
         persistStats();
-        const reactPoses = ['idle_meow', 'paw_wave_beg', 'idle_tilt'];
-        setPose(pick(reactPoses));
-        spawnHearts(clyde.x, clyde.y - settings.size * 0.72, 2);
-        const greetings = ['Meow! 🧡', 'Hi!! 🐾', 'Purr Pop time? 🍭', 'Mrrrp! 💛'];
-        showBubble(pick(greetings), 1900);
+        setPose(pick(['idle_meow', 'paw_wave_beg', 'idle_tilt']), 85);
+        spawnHearts(clyde.x, clyde.y - displaySize * 0.72, 2);
+        showBubble(pick(['Meow! 🧡', 'Hi!! 🐾', 'Purr Pop time? 🍭', 'Wanna release a mouse? 🐭']), 2000);
         clyde.state = 'idle';
         clyde.stateTimer = 4.5;
       }
@@ -1099,10 +1571,7 @@
 
   clydeWrap.addEventListener('contextmenu', (e) => {
     e.preventDefault();
-    if (activeTool) {
-      stopActiveTool();
-      return;
-    }
+    if (activeTool) { stopActiveTool(); return; }
     openCareDockNearClyde();
   });
 
@@ -1113,12 +1582,8 @@
     else openCareDockNearClyde();
   });
 
-  // Global right-click or Escape puts away active Purr Pop / Laser
   window.addEventListener('contextmenu', (e) => {
-    if (activeTool) {
-      e.preventDefault();
-      stopActiveTool();
-    }
+    if (activeTool) { e.preventDefault(); stopActiveTool(); }
   });
 
   window.addEventListener('keydown', (e) => {
@@ -1146,9 +1611,9 @@
       laserDotEl.style.top = `${y}px`;
     }
 
-    // Gentle petting detection: stroking mouse over Clyde's body makes him lean in & purr!
+    // Gentle petting detection
     if (!clyde.isDragging && !activeTool && !galleryOpen && cursor.speed > 4 && cursor.speed < 95) {
-      const sz = getSpriteSize();
+      const sz = displaySize;
       const insideClyde =
         x >= clyde.x - sz * 0.42 &&
         x <= clyde.x + sz * 0.42 &&
@@ -1167,7 +1632,7 @@
           persistStats();
           if (clyde.state !== 'belly') {
             clyde.state = 'pet';
-            clyde.stateTimer = 2.4;
+            clyde.stateTimer = 2.5;
             updateMoodLabel('Purring from your pets! 🧡');
           } else {
             clyde.stateTimer = Math.max(clyde.stateTimer, 4.0);
@@ -1181,13 +1646,11 @@
   function openCareDockNearClyde() {
     dockOpen = true;
     careDock.classList.add('open');
-    const dw = 312;
-    const dh = 410;
-    let left = clyde.x + settings.size * 0.52;
-    if (left + dw > screenW - 16) left = clyde.x - settings.size * 0.52 - dw;
+    const dw = 312, dh = 415;
+    let left = clyde.x + settings.size * 0.56;
+    if (left + dw > screenW - 16) left = clyde.x - settings.size * 0.56 - dw;
     left = clamp(left, 16, screenW - dw - 16);
-    let top = clyde.y - dh * 0.85;
-    top = clamp(top, 20, screenH - dh - 20);
+    const top = clamp(clyde.y - dh * 0.85, 20, screenH - dh - 20);
     careDock.style.left = `${Math.round(left)}px`;
     careDock.style.top = `${Math.round(top)}px`;
     quickTrigger.classList.add('force-show');
@@ -1211,18 +1674,18 @@
     if (act === 'purrpop-chicken') startPurrPop('chicken');
     else if (act === 'purrpop-salmon') startPurrPop('salmon');
     else if (act === 'purrpop-catnip') startPurrPop('catnip');
+    else if (act === 'release-mouse') releaseLiveMouse(true);
     else if (act === 'spawn-wetfood') { closeCareDock(); spawnWorldItem('wetfood'); }
     else if (act === 'spawn-crunchy') { closeCareDock(); spawnWorldItem('crunchy'); }
     else if (act === 'spawn-salmon') { closeCareDock(); spawnWorldItem('salmon'); }
-    else if (act === 'spawn-mouse') { closeCareDock(); spawnWorldItem('mouse'); }
     else if (act === 'spawn-turf') { closeCareDock(); spawnWorldItem('turf'); }
     else if (act === 'toggle-laser') toggleLaser();
     else if (act === 'belly-rub') startBellyRubs();
-    else if (act === 'zoomies') startZoomies();
+    else if (act === 'stretch') startStretch();
     else if (act === 'open-gallery') openGallery();
   });
 
-  // === 50-POSE SHOWCASE GALLERY ===
+  // === 60-POSE REALISTIC GALLERY ===
   function buildGallery() {
     const cats = ['All', ...Array.from(new Set(POSES.map((p) => p.cat)))];
     galleryTabs.innerHTML = '';
@@ -1249,12 +1712,10 @@
         closeGallery();
         clyde.state = 'showcase';
         clyde.stateTimer = 8.0;
-        if (p.cat === 'Peeking') {
-          clyde.y = screenH + 4;
-        } else if (clyde.y > screenH - 12) {
-          clyde.y = screenH - 36;
-        }
-        setPose(p.id);
+        clyde.airHeight = 0;
+        if (p.cat === 'Peeking') clyde.y = screenH + 4;
+        else if (clyde.y > screenH - 12) clyde.y = screenH - 36;
+        setPose(p.id, 100);
         audio.playMeow('sweet');
         showBubble(`${p.label} 📸`, 2400);
         updateMoodLabel(`Showing pose: ${p.label}`);
@@ -1284,17 +1745,21 @@
     if (e.target === galleryModal) closeGallery();
   });
 
-  // === HIT-REGION REPORTING FOR CROSS-PLATFORM CLICK-THROUGH ===
+  // === HIT-REGION REPORTING ===
   function syncHitRegions() {
     const regions = [];
     const cr = clydeWrap.getBoundingClientRect();
-    // Generous hitbox around Clyde & his hover trigger
     regions.push({
       x: cr.left + cr.width * 0.08,
       y: cr.top + cr.height * 0.04,
       w: cr.width * 0.84,
       h: cr.height * 0.94,
     });
+
+    if (liveMouse.active) {
+      const mr = liveMouseEl.getBoundingClientRect();
+      regions.push({ x: mr.left - 8, y: mr.top - 8, w: mr.width + 16, h: mr.height + 16 });
+    }
 
     for (const it of worldItems) {
       const r = it.el.getBoundingClientRect();
@@ -1314,7 +1779,7 @@
     api.updateHitRegions(regions);
   }
 
-  // === IPC EVENTS FROM ELECTRON MAIN PROCESS ===
+  // === IPC EVENTS ===
   function applySettings(next) {
     settings = {
       ...settings,
@@ -1322,10 +1787,10 @@
       stats: { ...settings.stats, ...(next.stats || {}) },
     };
     audio.setConfig(settings.soundEnabled, settings.volume);
-    setPose(clyde.poseId);
-    document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed} Purr Pops`;
-    document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed} Snacks`;
-    document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven} Pets`;
+    document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed || 0}`;
+    document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed || 0}`;
+    document.getElementById('stat-mice').textContent = `🐭 ${settings.stats.miceCaught || 0}`;
+    document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven || 0}`;
   }
 
   api.onInitSettings((s) => {
@@ -1333,7 +1798,7 @@
     audio.preload().then(() => {
       setTimeout(() => {
         audio.playMeow('sweet');
-        showBubble("Hi! I'm Clyde 🧡 Right-click me for Purr Pops!", 4200);
+        showBubble("Hi! I'm Clyde 🧡 Right-click me for Purr Pops & Live Mice!", 4200);
       }, 650);
     });
   });
@@ -1343,31 +1808,32 @@
   api.onDisplayMetrics((m) => {
     screenW = m.bounds.width;
     screenH = m.bounds.height;
-    workArea = m.workArea;
     clyde.x = clamp(clyde.x, 80, screenW - 80);
     clyde.y = clamp(clyde.y, 120, screenH - 12);
   });
 
-  api.onGlobalCursor((pt) => {
-    handleCursorPosition(pt.x, pt.y);
-  });
+  api.onGlobalCursor((pt) => handleCursorPosition(pt.x, pt.y));
 
   api.onAction((action) => {
     audio.preload();
     const { type, payload } = action;
     if (type === 'hold-purrpop') startPurrPop(payload.flavor || 'chicken');
+    else if (type === 'release-mouse') releaseLiveMouse(true);
     else if (type === 'spawn-item') spawnWorldItem(payload.kind);
     else if (type === 'clear-items') { clearWorldItems(); showBubble('All tidied up! 🐾', 1600); }
     else if (type === 'toggle-laser') toggleLaser();
     else if (type === 'call-clyde') callClydeToCursor();
     else if (type === 'belly-rub') startBellyRubs();
+    else if (type === 'stretch') startStretch();
     else if (type === 'zoomies') startZoomies();
     else if (type === 'nap') startNap();
     else if (type === 'open-gallery') openGallery();
   });
 
   // Boot!
+  currentPoseId = '';
   setPose('idle_sit');
+  displaySize = getTargetSpriteSize();
   clyde.x = Math.round(screenW * 0.72);
   clyde.y = Math.round(screenH - 36);
   requestAnimationFrame(tick);

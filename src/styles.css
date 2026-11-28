@@ -95,7 +95,7 @@ html, body {
   background: rgba(220, 68, 68, 0.92);
 }
 
-/* Clyde himself */
+/* Clyde himself — dual-layer smooth crossfade sprites for fluid lifelike animation */
 #clyde-wrapper {
   position: absolute;
   left: 0;
@@ -113,25 +113,74 @@ html, body {
 #clyde-shadow {
   position: absolute;
   left: 50%;
-  bottom: 4px;
-  height: 20px;
+  bottom: 6px;
+  height: 18px;
   transform: translateX(-50%);
   border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.14) 55%, rgba(0, 0, 0, 0) 78%);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.32) 0%, rgba(0, 0, 0, 0.13) 55%, rgba(0, 0, 0, 0) 78%);
   pointer-events: none;
-  transition: width 0.22s ease, opacity 0.22s ease;
+  transition: width 0.22s ease, opacity 0.22s ease, transform 0.15s ease;
 }
 
-#clyde-sprite {
+#clyde-sprite-stack {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transform-origin: 50% 94%;
+  will-change: transform;
+}
+
+.clyde-layer {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.16));
+  will-change: opacity;
+}
+
+/* Live Scurrying Mouse */
+#live-mouse {
+  position: absolute;
+  left: -300px;
+  top: -300px;
+  width: 72px;
+  height: 72px;
+  z-index: 22;
+  pointer-events: auto;
+  cursor: pointer;
+  display: none;
+  will-change: transform;
+}
+
+#live-mouse.active {
+  display: block;
+}
+
+#live-mouse-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  width: 44px;
+  height: 10px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.30) 0%, rgba(0, 0, 0, 0) 75%);
+  pointer-events: none;
+}
+
+#live-mouse-img {
   position: relative;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
   pointer-events: none;
-  transform-origin: 50% 92%;
-  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.18));
-  will-change: transform;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
 }
 
 /* Soft subtle mood / speech pill above Clyde */

@@ -22,16 +22,18 @@ let activeDisplayId = null;
 const settingsPath = path.join(app.getPath('userData'), 'clyde-settings.json');
 
 const DEFAULT_SETTINGS = {
-  size: 185,           // Base display size in px (140=Small, 185=Medium, 235=Large, 290=XL)
+  size: 195,           // Base display size in px (145=Small, 195=Medium, 245=Large, 300=XL)
   soundEnabled: true,
   volume: 0.72,
-  roamMode: 'full',    // 'full' | 'bottom' | 'follow' | 'cozy'
+  roamMode: 'full',    // 'full' | 'bottom' | 'follow' | 'chase_cursor' | 'cozy'
+  autoMouse: true,     // Occasional live scurrying mouse visits for Clyde to hunt & catch!
   openAtLogin: false,
   stats: {
     purrPopsFed: 0,
     snacksFed: 0,
     petsGiven: 0,
     meowsHeard: 0,
+    miceCaught: 0,
   },
 };
 
@@ -216,13 +218,16 @@ function rebuildTrayMenu() {
       ],
     },
     {
+      label: '🐭 Release a Live Mouse for Clyde to Catch!',
+      click: () => sendAction('release-mouse'),
+    },
+    {
       label: '🍽️ Give Clyde Snacks & Toys',
       submenu: [
         { label: '🟢 Set Down Green Wet Food Plate', click: () => sendAction('spawn-item', { kind: 'wetfood' }) },
         { label: '🍪 Toss Crunchy Cat Treats', click: () => sendAction('spawn-item', { kind: 'crunchy' }) },
         { label: '🐟 Drop Freeze-Dried Salmon & Minnow', click: () => sendAction('spawn-item', { kind: 'salmon' }) },
         { type: 'separator' },
-        { label: '🐭 Toss Catnip Plush Mouse', click: () => sendAction('spawn-item', { kind: 'mouse' }) },
         { label: '🌿 Place Clyde\'s Green Turf Mat', click: () => sendAction('spawn-item', { kind: 'turf' }) },
         { label: '🔴 Wave Laser Pointer', click: () => sendAction('toggle-laser') },
         { type: 'separator' },
@@ -232,12 +237,13 @@ function rebuildTrayMenu() {
     { type: 'separator' },
     { label: '🐱 Call Clyde Here (Meow!)', click: () => sendAction('call-clyde') },
     { label: '💛 Give Belly Rubs', click: () => sendAction('belly-rub') },
+    { label: '🐾 Big Stretch & Groom', click: () => sendAction('stretch') },
     { label: '⚡ Zoomies Time!', click: () => sendAction('zoomies') },
-    { label: '😴 Cozy Nap Time', click: () => sendAction('nap') },
-    { label: '📸 View All 50 Realistic Poses...', click: () => sendAction('open-gallery') },
+    { label: '😴 Cozy Curled Nap', click: () => sendAction('nap') },
+    { label: '📸 View All 62 Realistic Poses...', click: () => sendAction('open-gallery') },
     { type: 'separator' },
     {
-      label: '🐾 Roaming Style',
+      label: '🐾 Roaming & Hunting Style',
       submenu: [
         {
           label: 'Walk All Over Screen (Full Roam)',
@@ -246,13 +252,19 @@ function rebuildTrayMenu() {
           click: () => updateSetting('roamMode', 'full'),
         },
         {
+          label: 'Hunt & Chase My Mouse Cursor 🖱️',
+          type: 'radio',
+          checked: currentSettings.roamMode === 'chase_cursor',
+          click: () => updateSetting('roamMode', 'chase_cursor'),
+        },
+        {
           label: 'Bottom Edge & Taskbar Stroll',
           type: 'radio',
           checked: currentSettings.roamMode === 'bottom',
           click: () => updateSetting('roamMode', 'bottom'),
         },
         {
-          label: 'Follow My Mouse Cursor',
+          label: 'Follow My Mouse Gently',
           type: 'radio',
           checked: currentSettings.roamMode === 'follow',
           click: () => updateSetting('roamMode', 'follow'),
@@ -263,15 +275,22 @@ function rebuildTrayMenu() {
           checked: currentSettings.roamMode === 'cozy',
           click: () => updateSetting('roamMode', 'cozy'),
         },
+        { type: 'separator' },
+        {
+          label: 'Surprise Live Mouse Visits 🐭',
+          type: 'checkbox',
+          checked: currentSettings.autoMouse !== false,
+          click: () => updateSetting('autoMouse', !(currentSettings.autoMouse !== false)),
+        },
       ],
     },
     {
       label: '📏 Clyde\'s Size',
       submenu: [
-        { label: 'Small', type: 'radio', checked: currentSettings.size === 140, click: () => updateSetting('size', 140) },
-        { label: 'Medium (Default)', type: 'radio', checked: currentSettings.size === 185, click: () => updateSetting('size', 185) },
-        { label: 'Large', type: 'radio', checked: currentSettings.size === 235, click: () => updateSetting('size', 235) },
-        { label: 'Extra Large', type: 'radio', checked: currentSettings.size === 290, click: () => updateSetting('size', 290) },
+        { label: 'Small', type: 'radio', checked: currentSettings.size === 145, click: () => updateSetting('size', 145) },
+        { label: 'Medium (Default)', type: 'radio', checked: currentSettings.size === 195, click: () => updateSetting('size', 195) },
+        { label: 'Large', type: 'radio', checked: currentSettings.size === 245, click: () => updateSetting('size', 245) },
+        { label: 'Extra Large', type: 'radio', checked: currentSettings.size === 300, click: () => updateSetting('size', 300) },
       ],
     },
     {

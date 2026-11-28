@@ -269,6 +269,57 @@ class ClydeAudio {
     osc.stop(t + 0.09);
   }
 
+  // Cute realistic mouse squeak when scurrying away or getting caught by Clyde!
+  playMouseSqueak(caught = false) {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    const chirps = caught ? 2 : 1;
+    for (let i = 0; i < chirps; i++) {
+      const start = t + i * 0.095;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      const base = caught ? 2500 + i * 320 : 2850 + Math.random() * 450;
+      osc.frequency.setValueAtTime(base, start);
+      osc.frequency.exponentialRampToValueAtTime(base * 1.38, start + 0.035);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.85, start + 0.08);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime((caught ? 0.13 : 0.08) * this.volume, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.085);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.09);
+    }
+  }
+
+  // Soft playful cat hunting ekekek chirp when Clyde locks onto a mouse!
+  playHuntChirp() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const start = t + i * 0.075;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(620 + Math.random() * 90, start);
+      osc.frequency.exponentialRampToValueAtTime(840 + Math.random() * 110, start + 0.045);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1900;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.09 * this.volume, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.055);
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.06);
+    }
+  }
+
   _synthSoftMeow() {
     const ctx = this.ensureContext();
     const t = ctx.currentTime;

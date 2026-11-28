@@ -12,11 +12,21 @@
     <div id="mats-layer"></div>
     <div id="items-layer"></div>
 
-    <div id="clyde-wrapper" title="Click to meow · Double-click for belly rubs · Drag to carry · Right-click for Purr Pops & snacks">
+    <!-- Live Animated Scurrying Mouse for Clyde to stalk, chase & catch! -->
+    <div id="live-mouse" title="Scurrying Mouse — Clyde will stalk, chase, and catch it!">
+      <div id="live-mouse-shadow"></div>
+      <img id="live-mouse-img" src="../assets/mouse/mouse_r_1.png" alt="Scurrying Mouse" draggable="false" />
+    </div>
+
+    <!-- Clyde with dual-layer smooth crossfade sprites -->
+    <div id="clyde-wrapper" title="Click to meow · Double-click for belly rubs · Drag to carry · Right-click for Purr Pops, Live Mouse & snacks">
       <div id="clyde-shadow"></div>
-      <img id="clyde-sprite" src="../assets/poses/idle_sit.png" alt="Clyde" draggable="false" />
+      <div id="clyde-sprite-stack">
+        <img id="clyde-sprite-a" class="clyde-layer" src="../assets/poses/idle_sit.png" alt="Clyde" draggable="false" style="opacity: 1;" />
+        <img id="clyde-sprite-b" class="clyde-layer" src="../assets/poses/idle_sit.png" alt="" draggable="false" style="opacity: 0;" />
+      </div>
       <div id="clyde-bubble"></div>
-      <button id="clyde-quick-trigger" title="Feed Clyde Purr Pops, Snacks & More">🐾</button>
+      <button id="clyde-quick-trigger" title="Feed Clyde Purr Pops, Release Live Mouse & More">🐾</button>
     </div>
 
     <div id="particles-layer"></div>
@@ -66,8 +76,12 @@
       </button>
     </div>
 
-    <div class="dock-section-label">🍽️ Snacks, Green Plate &amp; Toys</div>
+    <div class="dock-section-label">🐭 Mouse Hunt, Snacks &amp; Toys</div>
     <div class="dock-grid-2">
+      <button class="dock-btn row-btn" data-action="release-mouse">
+        <img src="../assets/mouse/mouse_r_2.png" alt="Live Mouse" />
+        <span>Release Live Mouse!</span>
+      </button>
       <button class="dock-btn row-btn" data-action="spawn-wetfood">
         <img src="../assets/treats/wetfood_greenplate.png" alt="Green Plate" />
         <span>Green Wet Plate</span>
@@ -80,10 +94,6 @@
         <img src="../assets/treats/salmon_snack.png" alt="Salmon Bite" />
         <span>Salmon &amp; Minnow</span>
       </button>
-      <button class="dock-btn row-btn" data-action="spawn-mouse">
-        <img src="../assets/treats/catnip_mouse.png" alt="Catnip Mouse" />
-        <span>Catnip Mouse</span>
-      </button>
       <button class="dock-btn row-btn" data-action="spawn-turf">
         <img src="../assets/treats/clyde_turf_mat.png" alt="Green Turf Mat" />
         <span>Green Turf Mat</span>
@@ -94,26 +104,27 @@
       </button>
     </div>
 
-    <div class="dock-section-label">💛 Love &amp; Play</div>
+    <div class="dock-section-label">💛 Love, Stretch &amp; Poses</div>
     <div class="dock-grid-3">
       <button class="dock-btn" data-action="belly-rub"><span>💛</span><span>Belly Rubs</span></button>
-      <button class="dock-btn" data-action="zoomies"><span>⚡</span><span>Zoomies</span></button>
-      <button class="dock-btn" data-action="open-gallery"><span>📸</span><span>50 Poses</span></button>
+      <button class="dock-btn" data-action="stretch"><span>🐾</span><span>Big Stretch</span></button>
+      <button class="dock-btn" data-action="open-gallery"><span>📸</span><span>62 Poses</span></button>
     </div>
 
     <div class="dock-stats">
-      <span id="stat-purrpops">🍭 0 Purr Pops</span>
-      <span id="stat-snacks">🍽️ 0 Snacks</span>
-      <span id="stat-pets">💛 0 Pets</span>
+      <span id="stat-purrpops">🍭 0</span>
+      <span id="stat-snacks">🍽️ 0</span>
+      <span id="stat-mice">🐭 0</span>
+      <span id="stat-pets">💛 0</span>
     </div>
   </div>
 
-  <!-- 50 Realistic Poses Gallery Modal -->
+  <!-- 62 Realistic Poses Gallery Modal -->
   <div id="pose-gallery-modal">
     <div class="gallery-card">
       <div class="gallery-header">
         <div>
-          <h2>Clyde's 50 Realistic Poses 🐾</h2>
+          <h2>Clyde's 62 Realistic Poses 🐾</h2>
           <p>In loving memory of Clyde (5 years old) — Click any pose to watch Clyde strike it on your screen</p>
         </div>
         <button class="dock-close" id="gallery-close-btn" title="Close">✕</button>
