@@ -78,7 +78,7 @@
     runFrequency: 'off',
     autoMouse: false,
     openAtLogin: false,
-    stats: { purrPopsFed: 0, snacksFed: 0, petsGiven: 0, meowsHeard: 0, miceCaught: 0 },
+    stats: { purrPopsFed: 0, snacksFed: 0, petsGiven: 0, buttPatsGiven: 0, meowsHeard: 0, miceCaught: 0 },
   };
 
   let screenW = window.innerWidth;
@@ -153,6 +153,10 @@
     breathPhase: 0,
     petEnergy: 0,
     lastPetAt: 0,
+    patBounce: 0,          // Springy recoil animation whenever Clyde gets a butt pat!
+    autoPatBeatsLeft: 0,   // Rhythmic auto butt-bongo pats when triggered from Care Dock / Tray!
+    lastAutoPatAt: 0,
+    scratchKind: 'head',   // 'butt' | 'head'
     isDragging: false,
     dragOffX: 0,
     dragOffY: 0,
@@ -286,6 +290,7 @@
     document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed || 0}`;
     document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed || 0}`;
     document.getElementById('stat-mice').textContent = `🐭 ${settings.stats.miceCaught || 0}`;
+    document.getElementById('stat-buttpats').textContent = `🖐️ ${settings.stats.buttPatsGiven || 0}`;
     document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven || 0}`;
     api.saveSettingsPartial({ stats: settings.stats });
   }
@@ -827,6 +832,73 @@
     updateMoodLabel('Grooming his white paw cleanly');
   }
 
+  // Detect whether a screen point (x, y) is over Clyde's rear/rump/tail-base vs his head/chin!
+  function isPointOnClydeButt(x, y) {
+    const sz = displaySize;
+    const left = clyde.x - sz / 2;
+    const rx = (x - left) / sz; // 0 = far left, 1 = far right
+    const pose = POSE_MAP[currentPoseId] || POSES[0];
+    const [mx] = pose.mouth || [0.62, 0.25];
+    // Whichever side is OPPOSITE Clyde's mouth/face is his plump rear & tail-base!
+    if (mx >= 0.5) {
+      // Head is on the right side -> rump / tail-base is on the LEFT half (rx < 0.50)!
+      return rx < 0.50;
+    } else {
+      // Head is on the left side -> rump / tail-base is on the RIGHT half (rx > 0.50)!
+      return rx > 0.50;
+    }
+  }
+
+  function deliverSingleButtPat(px = null, py = null) {
+    audio.preload();
+    audio.playButtPat();
+    audio.startPurr(0.92, 'deep');
+
+    clyde.state = 'butt_pat';
+    clyde.vx = 0;
+    clyde.vy = 0;
+    clyde.currentSpeed = 0;
+    clyde.stateTimer = Math.max(clyde.stateTimer, 4.2);
+    clyde.lastPetAt = performance.now();
+    clyde.patBounce = 1.0;
+
+    // Classic cat "elevator butt"!! Alternates arched question-mark tail & high-rump stretch!
+    const useElevator = (settings.stats.buttPatsGiven || 0) % 3 === 1;
+    setPose(useElevator ? 'stretch_front' : 'pet_lean_arch');
+
+    const fx = px ?? (clyde.x - displaySize * 0.16);
+    const fy = py ?? (clyde.y - displaySize * 0.45);
+    spawnParticle(fx, fy, pick(['🖐️', '🧡', '✨', '💛']), {
+      size: 18,
+      dx: (Math.random() - 0.5) * 32,
+      dy: -42,
+      dur: 0.95,
+    });
+    spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 2);
+
+    settings.stats.buttPatsGiven = (settings.stats.buttPatsGiven || 0) + 1;
+    persistStats();
+
+    if (settings.stats.buttPatsGiven % 4 === 1) {
+      audio.playMeow('sweet');
+    }
+    const msgs = [
+      'Ooh YES!! Butt pats!! 🖐️🧡',
+      'Elevator butt!! Right by my tail!! 🐾💛',
+      'More butt bongos please!! 🥁🧡',
+      'Best butt scratches ever!! 💕',
+    ];
+    showBubble(pick(msgs), 2200);
+    updateMoodLabel('Purring loudly for butt pats & scratches!! 🧡');
+  }
+
+  function startButtPatsSession() {
+    closeCareDock();
+    clyde.autoPatBeatsLeft = 7; // Rhythmic 7-beat gentle big-cat butt-bongo session!
+    clyde.lastAutoPatAt = 0;
+    deliverSingleButtPat();
+  }
+
   function startBellyRubs() {
     closeCareDock();
     clyde.state = 'belly';
@@ -1085,13 +1157,32 @@
       }
     } else if (clyde.state === 'mouse_caught_carry') {
       updateMouseVictoryCarry(dt);
+    } else if (clyde.state === 'butt_pat') {
+      clyde.stateTimer -= dt;
+      // Deliver rhythmic gentle butt-bongo pats if triggered from the Care Dock / Tray!
+      if (clyde.autoPatBeatsLeft > 0 && now - clyde.lastAutoPatAt > 360) {
+        clyde.lastAutoPatAt = now;
+        clyde.autoPatBeatsLeft -= 1;
+        deliverSingleButtPat();
+      }
+      if (clyde.stateTimer <= 0 && clyde.autoPatBeatsLeft <= 0) {
+        audio.stopPurr(1.0);
+        // After good butt pats, big boy Clyde happily flops down to lounge!
+        startLayDown(20 + Math.random() * 14, false);
+      }
     } else if (clyde.state === 'pet') {
       clyde.stateTimer -= dt;
-      const petCycle = ['pet_lean_arch', 'pet_purr_melt'];
-      setPose(petCycle[Math.floor(clyde.animClock / 1.5) % petCycle.length], 150);
-      if (now - clyde.lastPetAt > 1400 && clyde.stateTimer <= 0) {
-        audio.stopPurr(0.8);
-        enterIdle(5);
+      if (clyde.scratchKind === 'butt') {
+        const buttCycle = ['pet_lean_arch', 'stretch_front'];
+        setPose(buttCycle[Math.floor(clyde.animClock / 1.8) % buttCycle.length]);
+      } else {
+        const headCycle = ['pet_purr_melt', 'pet_lean_arch'];
+        setPose(headCycle[Math.floor(clyde.animClock / 1.5) % headCycle.length]);
+      }
+      if (now - clyde.lastPetAt > 1500 && clyde.stateTimer <= 0) {
+        audio.stopPurr(0.85);
+        if ((settings.layDownChance ?? 90) >= 60) startLayDown(18 + Math.random() * 14, false);
+        else enterIdle(5);
       }
     } else if (clyde.state === 'belly') {
       clyde.stateTimer -= dt;
@@ -1577,6 +1668,15 @@
       const s = Math.sin(Math.min(Math.PI, (clyde.animClock / 3.2) * Math.PI));
       scaleX = 1 + s * 0.045;
       scaleY = 1 - s * 0.025;
+    } else if (clyde.state === 'butt_pat') {
+      // Springy plush big-cat recoil bounce right when patted + happy purr vibration!
+      clyde.patBounce = Math.max(0, clyde.patBounce - dt * 5.2);
+      const b = Math.sin(clyde.patBounce * Math.PI);
+      const purrVib = Math.sin(now * 0.038) * 0.009;
+      scaleX = 1 + b * 0.055 + purrVib;
+      scaleY = 1 - b * 0.048 - purrVib * 0.6;
+      offsetY += b * 4.5;
+      tiltDeg = -b * 3.0;
     } else if (clyde.state === 'pet' || clyde.state === 'eat_purrpop') {
       const purrVib = Math.sin(now * 0.032) * 0.007;
       scaleX = 1 + purrVib;
@@ -1635,18 +1735,25 @@
     }
   });
 
-  window.addEventListener('mouseup', () => {
+  window.addEventListener('mouseup', (e) => {
     if (!pointerDown) return;
     pointerDown = false;
     if (clyde.isDragging) {
       clyde.isDragging = false;
       clydeWrap.classList.remove('dragging');
-      enterIdle(5);
+      if ((settings.layDownChance ?? 90) >= 60) startLayDown(18 + Math.random() * 14, false);
+      else enterIdle(5);
       return;
     }
     if (!pointerMoved) {
       const now = performance.now();
-      if (now - lastClickTime < 340) {
+      const clickedButt = isPointOnClydeButt(e.clientX, e.clientY);
+
+      if (clickedButt) {
+        // Clicking or rapid-tapping Clyde's rear/rump gives him immediate BUTT PATS / Butt Bongos!!
+        lastClickTime = 0;
+        deliverSingleButtPat(e.clientX, e.clientY);
+      } else if (now - lastClickTime < 340) {
         lastClickTime = 0;
         startBellyRubs();
       } else {
@@ -1654,9 +1761,9 @@
         audio.playMeow('sweet');
         settings.stats.meowsHeard += 1;
         persistStats();
-        setPose(pick(['idle_meow', 'paw_wave_beg', 'idle_tilt']), 85);
+        setPose(pick(['idle_meow', 'paw_wave_beg', 'idle_tilt']));
         spawnHearts(clyde.x, clyde.y - displaySize * 0.72, 2);
-        showBubble(pick(['Meow! 🧡', 'Hi!! 🐾', 'Purr Pop time? 🍭', 'Wanna release a mouse? 🐭']), 2000);
+        showBubble(pick(['Meow! 🧡', 'Butt pats please? 🖐️', 'Purr Pop time? 🍭', 'Mrrrp! 💛']), 2000);
         clyde.state = 'idle';
         clyde.stateTimer = 4.5;
       }
@@ -1706,7 +1813,7 @@
       laserDotEl.style.top = `${y}px`;
     }
 
-    // Gentle petting detection
+    // Gentle petting & scratching detection (differentiates tail-base butt scratches vs head/chin scratches!)
     if (!clyde.isDragging && !activeTool && !galleryOpen && !settingsOpen && cursor.speed > 4 && cursor.speed < 95) {
       const sz = displaySize;
       const insideClyde =
@@ -1717,20 +1824,29 @@
       if (insideClyde) {
         clyde.petEnergy += cursor.speed;
         const now = performance.now();
-        if (clyde.petEnergy > 140) {
+        if (clyde.petEnergy > 115) {
           clyde.petEnergy = 0;
           clyde.lastPetAt = now;
+          const onButt = isPointOnClydeButt(x, y);
+          clyde.scratchKind = onButt ? 'butt' : 'head';
           audio.preload();
-          audio.startPurr(0.8, clyde.state === 'belly' ? 'deep' : 'cozy');
-          spawnHearts(x, y - 10, 2);
-          settings.stats.petsGiven += 1;
+          audio.playScratch();
+          audio.startPurr(onButt ? 0.90 : 0.80, onButt || clyde.state === 'belly' ? 'deep' : 'cozy');
+          spawnHearts(x, y - 10, onButt ? 3 : 2);
+          if (onButt) {
+            settings.stats.buttPatsGiven = (settings.stats.buttPatsGiven || 0) + 1;
+            showBubble(pick(['Ahhh!! Butt scratches!! 💛', 'Right at my tail base!! 🧡', 'Ooh yes, scratch right there! 🐾']), 1800);
+          } else {
+            settings.stats.petsGiven = (settings.stats.petsGiven || 0) + 1;
+            if (Math.random() < 0.35) showBubble(pick(['Sweet chin scratches... 🧡', 'Purrrrr... 💛']), 1600);
+          }
           persistStats();
           if (clyde.state !== 'belly') {
             clyde.state = 'pet';
-            clyde.stateTimer = 2.5;
-            updateMoodLabel('Purring from your pets! 🧡');
+            clyde.stateTimer = 2.8;
+            updateMoodLabel(onButt ? 'In heaven from butt scratches!! 🧡' : 'Purring from head & chin scratches! 🧡');
           } else {
-            clyde.stateTimer = Math.max(clyde.stateTimer, 4.0);
+            clyde.stateTimer = Math.max(clyde.stateTimer, 4.5);
           }
         }
       }
@@ -1775,6 +1891,7 @@
     else if (act === 'spawn-salmon') { closeCareDock(); spawnWorldItem('salmon'); }
     else if (act === 'spawn-turf') { closeCareDock(); spawnWorldItem('turf'); }
     else if (act === 'toggle-laser') toggleLaser();
+    else if (act === 'butt-pats') startButtPatsSession();
     else if (act === 'belly-rub') startBellyRubs();
     else if (act === 'nap') startNap();
     else if (act === 'stretch') startStretch();
@@ -1957,6 +2074,7 @@
     document.getElementById('stat-purrpops').textContent = `🍭 ${settings.stats.purrPopsFed || 0}`;
     document.getElementById('stat-snacks').textContent = `🍽️ ${settings.stats.snacksFed || 0}`;
     document.getElementById('stat-mice').textContent = `🐭 ${settings.stats.miceCaught || 0}`;
+    document.getElementById('stat-buttpats').textContent = `🖐️ ${settings.stats.buttPatsGiven || 0}`;
     document.getElementById('stat-pets').textContent = `💛 ${settings.stats.petsGiven || 0}`;
   }
 
@@ -1994,6 +2112,7 @@
     else if (type === 'clear-items') { clearWorldItems(); showBubble('All tidied up! 🐾', 1600); }
     else if (type === 'toggle-laser') toggleLaser();
     else if (type === 'call-clyde') callClydeToCursor();
+    else if (type === 'butt-pats') startButtPatsSession();
     else if (type === 'belly-rub') startBellyRubs();
     else if (type === 'stretch') startStretch();
     else if (type === 'zoomies') startZoomies();

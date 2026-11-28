@@ -320,6 +320,82 @@ class ClydeAudio {
     }
   }
 
+  // Warm, plush soft palm "pat-pat" thump sound for big-cat butt pats / cat bongos!
+  playButtPat() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+
+    // Soft low hollow plush thump
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    const baseFreq = 118 + Math.random() * 24;
+    osc.frequency.setValueAtTime(baseFreq * 1.45, t);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.58, t + 0.075);
+
+    const oscGain = ctx.createGain();
+    oscGain.gain.setValueAtTime(0.0001, t);
+    oscGain.gain.linearRampToValueAtTime(0.28 * this.volume, t + 0.008);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.085);
+
+    osc.connect(oscGain);
+    oscGain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + 0.09);
+
+    // Subtle soft fur-tap transient
+    const len = Math.floor(ctx.sampleRate * 0.032);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.2);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 680 + Math.random() * 180;
+    const nGain = ctx.createGain();
+    nGain.gain.value = 0.16 * this.volume;
+
+    noise.connect(lp);
+    lp.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(t);
+  }
+
+  // Gentle cozy fur-scratching ("scritch-scritch") sound for tail-base & chin scratches!
+  playScratch() {
+    if (!this.enabled) return;
+    const ctx = this.ensureContext();
+    const t = ctx.currentTime;
+    const len = Math.floor(ctx.sampleRate * 0.095);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const p = i / len;
+      const env = Math.sin(p * Math.PI) * (0.65 + 0.35 * Math.sin(p * Math.PI * 6));
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400 + Math.random() * 450, t);
+    bp.Q.value = 1.6;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.11 * this.volume, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(t);
+  }
+
   _synthSoftMeow() {
     const ctx = this.ensureContext();
     const t = ctx.currentTime;
