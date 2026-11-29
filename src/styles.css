@@ -32,11 +32,19 @@ html, body {
   pointer-events: none;
 }
 
-/* Placed snacks, green plate, catnip mouse */
+/* Placed snacks, green plate — rendered in front of Clyde's paws so plate & food are always crisp & interactive! */
 #items-layer {
   position: absolute;
   inset: 0;
-  z-index: 15;
+  z-index: 27;
+  pointer-events: none;
+}
+
+/* Always-on-top remove buttons for every plate, snack & turf mat (NEVER blocked by Clyde!) */
+#item-controls-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 48;
   pointer-events: none;
 }
 
@@ -45,7 +53,7 @@ html, body {
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: grab;
-  transition: transform 0.14s ease, opacity 0.35s ease;
+  transition: transform 0.14s ease, opacity 0.4s ease;
   filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.25));
 }
 
@@ -66,33 +74,48 @@ html, body {
   pointer-events: none;
 }
 
-.item-remove-btn {
+.world-item .plate-base {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  width: 22px;
-  height: 22px;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.world-item .plate-food {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: 50% 50%;
+  transition: transform 0.22s ease, opacity 0.22s ease;
+}
+
+.item-remove-float {
+  position: absolute;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
-  background: rgba(24, 24, 30, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  background: rgba(195, 48, 48, 0.88);
   color: #fff;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 700;
   line-height: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  opacity: 0;
   cursor: pointer;
-  transition: opacity 0.18s ease, transform 0.15s ease;
+  pointer-events: auto;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+  transform: translate(-50%, -50%);
+  transition: transform 0.14s ease, background 0.14s ease, opacity 0.2s ease;
 }
 
-.world-item:hover .item-remove-btn {
-  opacity: 1;
-}
-
-.item-remove-btn:hover {
-  transform: scale(1.12);
-  background: rgba(220, 68, 68, 0.92);
+.item-remove-float:hover {
+  transform: translate(-50%, -50%) scale(1.16);
+  background: rgba(235, 58, 58, 1);
 }
 
 /* Clyde himself — dual-layer smooth crossfade sprites for fluid lifelike animation */
@@ -285,14 +308,14 @@ html, body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* Active held Purr Pop cursor */
+/* Active held Purr Pop cursor — meat chunk sits right at cursor tip, bare stick extends down-left! */
 #held-purrpop {
   position: fixed;
   left: -999px;
   top: -999px;
-  width: 96px;
-  height: 96px;
-  transform: translate(-34%, -32%);
+  width: 112px;
+  height: 112px;
+  transform: translate(-65%, -35%);
   z-index: 60;
   pointer-events: none;
   display: none;
@@ -303,24 +326,30 @@ html, body {
   display: block;
 }
 
-#held-purrpop img {
+#held-purrpop-stick,
+#held-purrpop-meat {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transform-origin: 45% 42%;
-  transition: transform 0.14s ease;
+}
+
+#held-purrpop-meat {
+  transform-origin: 62% 38%;
+  transition: transform 0.16s ease, opacity 0.18s ease;
 }
 
 #purrpop-progress {
   position: absolute;
-  left: 50%;
-  top: -16px;
+  left: 64%;
+  top: -12px;
   transform: translateX(-50%);
   width: 58px;
   height: 6px;
   border-radius: 99px;
-  background: rgba(20, 18, 16, 0.72);
-  border: 1px solid rgba(255, 224, 178, 0.5);
+  background: rgba(20, 18, 16, 0.78);
+  border: 1px solid rgba(255, 224, 178, 0.55);
   overflow: hidden;
 }
 

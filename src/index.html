@@ -30,12 +30,14 @@
     </div>
 
     <div id="particles-layer"></div>
+    <div id="item-controls-layer"></div>
   </div>
 
-  <!-- Held Bonkers Purr Pop attached to cursor -->
+  <!-- Held Bonkers Purr Pop attached to cursor (2 real layers: bare white stick + edible meat chunk!) -->
   <div id="held-purrpop">
     <div id="purrpop-progress"><div id="purrpop-progress-fill"></div></div>
-    <img id="held-purrpop-img" src="../assets/treats/purrpop_chicken.png" alt="Purr Pop" />
+    <img id="held-purrpop-stick" src="../assets/treats/purrpop_stick.png" alt="" draggable="false" />
+    <img id="held-purrpop-meat" src="../assets/treats/purrpop_meat_chicken.png" alt="Purr Pop" draggable="false" />
   </div>
 
   <!-- Red Laser Pointer Dot -->
@@ -101,6 +103,12 @@
       <button class="dock-btn row-btn" data-action="toggle-laser">
         <span style="font-size:18px;width:24px;text-align:center;">🔴</span>
         <span>Laser Pointer</span>
+      </button>
+    </div>
+    <div style="margin-top:6px;">
+      <button class="dock-btn row-btn" style="width:100%;justify-content:center;" data-action="clear-items">
+        <span style="font-size:14px;">🧹</span>
+        <span>Remove All Plates, Snacks &amp; Mats</span>
       </button>
     </div>
 

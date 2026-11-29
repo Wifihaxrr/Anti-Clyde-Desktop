@@ -21,10 +21,12 @@
   const matsLayer = document.getElementById('mats-layer');
   const itemsLayer = document.getElementById('items-layer');
   const particlesLayer = document.getElementById('particles-layer');
+  const itemControlsLayer = document.getElementById('item-controls-layer');
   const liveMouseEl = document.getElementById('live-mouse');
   const liveMouseImg = document.getElementById('live-mouse-img');
   const heldPurrPopEl = document.getElementById('held-purrpop');
-  const heldPurrPopImg = document.getElementById('held-purrpop-img');
+  const heldPurrPopStick = document.getElementById('held-purrpop-stick');
+  const heldPurrPopMeat = document.getElementById('held-purrpop-meat');
   const purrPopFill = document.getElementById('purrpop-progress-fill');
   const laserDotEl = document.getElementById('laser-dot');
   const toolBanner = document.getElementById('tool-banner');
@@ -58,8 +60,11 @@
     img.src = `../assets/poses/${p.id}.png`;
   }
   for (const t of Object.values(TREATS)) {
-    const img = new Image();
-    img.src = t.file;
+    for (const src of [t.file, t.stickFile, t.meatFile, t.emptyFile, t.foodFile]) {
+      if (!src) continue;
+      const img = new Image();
+      img.src = src;
+    }
   }
   for (const arr of Object.values(MOUSE_FRAMES)) {
     for (const src of arr) {
@@ -521,6 +526,35 @@
   });
 
   // === WORLD ITEMS (Green Wet Food Plate, Crunchy Treats, Salmon, Green Turf Mat) ===
+  function positionItemRemoveBtn(item) {
+    if (!item || !item.rmBtn) return;
+    item.rmBtn.style.left = `${Math.round(item.x + item.width * 0.44)}px`;
+    item.rmBtn.style.top = `${Math.round(item.y - item.height * 0.36)}px`;
+  }
+
+  function sendClydeToEatItem(item) {
+    if (!item || !item.def.edible || item.bitesLeft <= 0) return;
+    clyde.activeItemId = item.id;
+    const eatX = clamp(item.x - Math.round(settings.size * 0.28), 75, screenW - 75);
+    const eatY = clamp(item.y + Math.round(settings.size * 0.14), 120, screenH - 12);
+    const dNow = dist(clyde.x, clyde.y, eatX, eatY);
+    if (dNow < 72) {
+      clyde.x = eatX;
+      clyde.y = eatY;
+      clyde.state = 'eat_item';
+      clyde.animClock = 0;
+      clyde.stateTimer = 25;
+      audio.startPurr(0.6, 'happy');
+      updateMoodLabel(`Eating off ${item.def.name}!`);
+    } else {
+      clyde.state = 'walk';
+      clyde.animClock = 0;
+      clyde.stateTimer = 20;
+      planCurvedPath(eatX, eatY, getWalkSpeed() + 28);
+      updateMoodLabel(`Strolling over to ${item.def.name}`);
+    }
+  }
+
   function spawnWorldItem(kind, x, y) {
     if (kind === 'mouse') {
       releaseLiveMouse(true);
@@ -536,14 +570,16 @@
         existing.y = y ?? clamp(clyde.y, 160, screenH - 70);
         existing.el.style.left = `${existing.x}px`;
         existing.el.style.top = `${existing.y}px`;
+        positionItemRemoveBtn(existing);
         audio.playSoftPop();
         showBubble('My favorite green turf mat! 🌿', 2200);
         return existing;
       }
     }
 
-    const posX = x ?? clamp(clyde.x + (clyde.x > screenW * 0.5 ? -145 : 145), 95, screenW - 95);
-    const posY = y ?? clamp(clyde.y - 8, 130, screenH - 55);
+    // Place plate/snacks cleanly right in front of Clyde (slightly to his right so his nose dips right in!)
+    const posX = x ?? clamp(clyde.x + (clyde.x > screenW - 220 ? -135 : 135), 95, screenW - 95);
+    const posY = y ?? clamp(clyde.y - 14, 130, screenH - 58);
 
     const el = document.createElement('div');
     el.className = `world-item ${def.mat ? 'mat-item' : ''}`;
@@ -551,18 +587,35 @@
     el.style.height = `${def.height}px`;
     el.style.left = `${posX}px`;
     el.style.top = `${posY}px`;
-    el.title = `${def.name} — Drag to move, or hover × to clear`;
+    el.title = `${def.name} — Drag to move · Click × or Right-Click to remove`;
 
-    const img = document.createElement('img');
-    img.src = def.file;
-    img.alt = def.name;
-    el.appendChild(img);
+    let foodEl = null;
+    if (def.emptyFile && def.foodFile) {
+      // Layered Green Wet Food Plate: gleaming empty green plate + separate wet food pile that shrinks off the plate!
+      const baseImg = document.createElement('img');
+      baseImg.className = 'plate-base';
+      baseImg.src = def.emptyFile;
+      baseImg.alt = def.name;
+      el.appendChild(baseImg);
 
+      foodEl = document.createElement('img');
+      foodEl.className = 'plate-food';
+      foodEl.src = def.foodFile;
+      foodEl.alt = 'Wet Food';
+      el.appendChild(foodEl);
+    } else {
+      const img = document.createElement('img');
+      img.src = def.file;
+      img.alt = def.name;
+      el.appendChild(img);
+    }
+
+    // Always-on-top remove button in #item-controls-layer (z-index 48 — NEVER blocked by Clyde!)
     const rmBtn = document.createElement('button');
-    rmBtn.className = 'item-remove-btn';
+    rmBtn.className = 'item-remove-float';
     rmBtn.textContent = '×';
-    rmBtn.title = 'Remove';
-    el.appendChild(rmBtn);
+    rmBtn.title = `Remove ${def.name}`;
+    itemControlsLayer.appendChild(rmBtn);
 
     const item = {
       id: nextItemId++,
@@ -575,30 +628,63 @@
       bitesLeft: def.bitesTotal || 0,
       bitesTotal: def.bitesTotal || 0,
       el,
+      foodEl,
+      rmBtn,
       dragging: false,
+      autoRemoveTimer: null,
     };
+    positionItemRemoveBtn(item);
 
+    rmBtn.addEventListener('mousedown', (e) => e.stopPropagation());
     rmBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      audio.playSoftPop();
+      removeWorldItem(item.id);
+    });
+
+    // Right-click any plate, snack, or mat to remove it instantly!
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      audio.playSoftPop();
       removeWorldItem(item.id);
     });
 
     el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0 || e.target === rmBtn) return;
+      if (e.button !== 0) return;
       e.stopPropagation();
       item.dragging = true;
+      let moved = false;
+      const startX = e.clientX, startY = e.clientY;
       const offX = e.clientX - item.x;
       const offY = e.clientY - item.y;
       const onMove = (me) => {
+        if (Math.hypot(me.clientX - startX, me.clientY - startY) > 5) moved = true;
         item.x = clamp(me.clientX - offX, 40, screenW - 40);
         item.y = clamp(me.clientY - offY, 40, screenH - 30);
         el.style.left = `${item.x}px`;
         el.style.top = `${item.y}px`;
+        positionItemRemoveBtn(item);
       };
       const onUp = () => {
         item.dragging = false;
         window.removeEventListener('mousemove', onMove);
         window.removeEventListener('mouseup', onUp);
+        if (moved && item.def.edible && item.bitesLeft > 0) {
+          // If the user dragged the plate/snack somewhere new, Clyde immediately walks to the new spot!
+          sendClydeToEatItem(item);
+        } else if (!moved && item.def.eatType === 'bowl' && item.bitesLeft <= 0) {
+          // Clicking an empty clean green plate refills it with fresh wet food!
+          if (item.autoRemoveTimer) { clearTimeout(item.autoRemoveTimer); item.autoRemoveTimer = null; }
+          item.bitesLeft = item.bitesTotal;
+          if (item.foodEl) {
+            item.foodEl.style.opacity = '1';
+            item.foodEl.style.transform = 'scale(1)';
+          }
+          audio.playSoftPop();
+          showBubble('Ooh, refills!! 🍽️🧡', 2000);
+          sendClydeToEatItem(item);
+        }
       };
       window.addEventListener('mousemove', onMove);
       window.addEventListener('mouseup', onUp);
@@ -611,12 +697,7 @@
     if (def.edible) {
       audio.playMeow('beg');
       showBubble(kind === 'wetfood' ? 'Wet food on my green plate!! 🍽️' : 'Yummy snacks!! 🐾', 2400);
-      clyde.activeItemId = item.id;
-      clyde.state = 'walk';
-      clyde.animClock = 0;
-      clyde.stateTimer = 18;
-      planCurvedPath(item.x - 56, item.y + 18, getWalkSpeed() + 18);
-      updateMoodLabel(`Strolling over to ${def.name}`);
+      sendClydeToEatItem(item);
     } else if (def.mat) {
       showBubble('Oooh, my green turf mat! 🌿', 2200);
       clyde.state = 'walk';
@@ -633,14 +714,33 @@
     const idx = worldItems.findIndex((it) => it.id === id);
     if (idx === -1) return;
     const [item] = worldItems.splice(idx, 1);
+    if (item.autoRemoveTimer) clearTimeout(item.autoRemoveTimer);
+    if (item.rmBtn) item.rmBtn.remove();
     item.el.remove();
-    if (clyde.activeItemId === id) clyde.activeItemId = null;
+    if (clyde.activeItemId === id) {
+      clyde.activeItemId = null;
+      if (clyde.state === 'eat_item') {
+        audio.stopPurr(0.6);
+        enterIdle(4);
+      }
+    }
+    syncHitRegions();
   }
 
   function clearWorldItems() {
-    while (worldItems.length > 0) worldItems.pop().el.remove();
+    while (worldItems.length > 0) {
+      const it = worldItems.pop();
+      if (it.autoRemoveTimer) clearTimeout(it.autoRemoveTimer);
+      if (it.rmBtn) it.rmBtn.remove();
+      it.el.remove();
+    }
     hideLiveMouse();
     clyde.activeItemId = null;
+    if (clyde.state === 'eat_item') {
+      audio.stopPurr(0.6);
+      enterIdle(4);
+    }
+    syncHitRegions();
   }
 
   // === HAND TOOLS: BONKERS PURR POPS & LASER POINTER ===
@@ -656,24 +756,27 @@
       licksLeft: def.licksTotal,
       licksTotal: def.licksTotal,
       lastLickAt: 0,
+      finishing: false,
     };
 
-    heldPurrPopImg.src = def.file;
-    heldPurrPopImg.style.transform = 'scale(1)';
+    heldPurrPopStick.src = def.stickFile;
+    heldPurrPopMeat.src = def.meatFile;
+    heldPurrPopMeat.style.opacity = '1';
+    heldPurrPopMeat.style.transform = 'scale(1)';
     purrPopFill.style.width = '100%';
     heldPurrPopEl.classList.add('active');
     heldPurrPopEl.style.left = `${cursor.x}px`;
     heldPurrPopEl.style.top = `${cursor.y}px`;
 
-    toolBannerText.textContent = `🍭 Holding ${def.name} — Bring it near Clyde's nose so he can lick it!`;
+    toolBannerText.textContent = `🍭 Holding ${def.name} — Hold the meat near Clyde's face (or click near him) so he eats it off the stick!`;
     toolBanner.classList.add('visible');
     api.setForceInteractive(true);
 
     audio.playMeow('beg');
     showBubble(`Ooh!! A ${def.name}!! 🍭`, 2600);
     clyde.state = 'eat_purrpop';
-    clyde.stateTimer = 45;
-    updateMoodLabel(`Licking his ${def.name}!`);
+    clyde.stateTimer = 60;
+    updateMoodLabel(`Licking his ${def.name} off the stick!`);
   }
 
   function toggleLaser() {
@@ -1100,6 +1203,19 @@
       }
     }
 
+    // Always check if there is fresh uneaten food on a plate/floor whenever Clyde is resting or idle!
+    if (
+      (clyde.state === 'idle' || clyde.state === 'nap') &&
+      !activeTool &&
+      !clyde.isDragging &&
+      !liveMouse.active
+    ) {
+      const freshFood = worldItems.find((it) => it.def.edible && it.bitesLeft > 0 && !it.dragging);
+      if (freshFood && clyde.animClock > 1.0) {
+        sendClydeToEatItem(freshFood);
+      }
+    }
+
     // === STATE EXECUTION ===
     if (clyde.isDragging) {
       setPose('belly_up_rub_bliss', 90);
@@ -1477,71 +1593,106 @@
     }
   }
 
-  function updatePurrPopInteraction(dt, now) {
+  function takePurrPopBite(now) {
+    if (!activeTool || activeTool.type !== 'purrpop' || activeTool.finishing) return;
+    activeTool.lastLickAt = now;
+    activeTool.licksLeft = Math.max(0, activeTool.licksLeft - 1);
+    audio.playLick();
+    spawnCrumbs(cursor.x, cursor.y, 4);
     const mouth = getClydeMouthScreenPos();
+    if (activeTool.licksLeft % 2 === 0) spawnHearts(mouth.x, mouth.y - 16, 2);
+
+    const ratio = activeTool.licksLeft / activeTool.licksTotal;
+    purrPopFill.style.width = `${Math.round(ratio * 100)}%`;
+
+    if (activeTool.licksLeft > 0) {
+      // Meat chunk visibly shrinks right off the bare white stick on EVERY bite!
+      const meatScale = 0.24 + ratio * 0.76;
+      heldPurrPopMeat.style.transform = `scale(${meatScale.toFixed(3)}) rotate(${(Math.random() - 0.5) * 14}deg)`;
+    } else {
+      // Meat is 100% EATEN OFF THE STICK — leave ONLY the clean bare white lollipop stick briefly!
+      activeTool.finishing = true;
+      toolBanner.classList.remove('visible');
+      heldPurrPopMeat.style.transform = 'scale(0.05)';
+      heldPurrPopMeat.style.opacity = '0';
+
+      const wasCatnip = activeTool.flavor === 'catnip';
+      settings.stats.purrPopsFed = (settings.stats.purrPopsFed || 0) + 1;
+      persistStats();
+      setPose('purrpop_lip_lick');
+      audio.playMeow('sweet');
+      spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 6);
+      showBubble(
+        wasCatnip ? 'Ate it right off the stick!! 🌿⚡' : 'Licked the Purr Pop stick clean!! 🍭🧡',
+        3000
+      );
+      updateMoodLabel('Licked the Purr Pop right off the stick! 🧡');
+
+      setTimeout(() => {
+        stopActiveTool(true);
+        if (wasCatnip) {
+          clyde.catnipBoostUntil = performance.now() + 9000;
+          startZoomies();
+        } else {
+          startGroom();
+        }
+      }, 950);
+    }
+  }
+
+  function updatePurrPopInteraction(dt, now) {
+    if (!activeTool || activeTool.type !== 'purrpop') return;
+    if (activeTool.finishing) {
+      setPose('purrpop_lip_lick');
+      return;
+    }
+
+    const mouth = getClydeMouthScreenPos();
+    const headCenterX = clyde.x;
+    const headCenterY = clyde.y - displaySize * 0.62;
     const dMouth = dist(cursor.x, cursor.y, mouth.x, mouth.y);
-    const desiredX = clamp(cursor.x - settings.size * 0.14, 75, screenW - 75);
-    const desiredY = clamp(cursor.y + settings.size * 0.72, 130, screenH - 12);
+    const dHead = dist(cursor.x, cursor.y, headCenterX, headCenterY);
+    const desiredX = clamp(cursor.x - settings.size * 0.12, 75, screenW - 75);
+    const desiredY = clamp(cursor.y + settings.size * 0.68, 125, screenH - 12);
     const dWalk = dist(clyde.x, clyde.y, desiredX, desiredY);
 
-    if (dMouth < Math.max(88, settings.size * 0.48)) {
+    const reachRadius = Math.max(135, displaySize * 0.68);
+    // Eat whenever the meat is near Clyde's face/head OR Clyde walked right up to it (even near bottom edge!)
+    const inEatingRange = dMouth < reachRadius || dHead < reachRadius || dWalk <= 46;
+
+    if (inEatingRange) {
       clyde.vx = 0;
       clyde.vy = 0;
-      audio.startPurr(0.76, 'happy');
+      audio.startPurr(0.78, 'happy');
 
-      const lickFrames = [
-        'purrpop_sniff', 'purrpop_lick_1', 'purrpop_lick_bliss',
-        'purrpop_lick_2', 'purrpop_lick_scrunch', 'purrpop_lick_1', 'purrpop_lick_bliss',
-      ];
-      setPose(lickFrames[Math.floor(clyde.animClock / 0.28) % lickFrames.length], 65);
-
-      if (now - activeTool.lastLickAt > 430) {
-        activeTool.lastLickAt = now;
-        activeTool.licksLeft -= 1;
-        audio.playLick();
-        spawnCrumbs(cursor.x, cursor.y, 3);
-        if (activeTool.licksLeft % 2 === 0) spawnHearts(mouth.x, mouth.y - 18, 2);
-
-        const ratio = Math.max(0.22, activeTool.licksLeft / activeTool.licksTotal);
-        purrPopFill.style.width = `${Math.round((activeTool.licksLeft / activeTool.licksTotal) * 100)}%`;
-        heldPurrPopImg.style.transform = `scale(${0.62 + ratio * 0.38}) rotate(${(Math.random() - 0.5) * 10}deg)`;
-
-        if (activeTool.licksLeft <= 0) {
-          const wasCatnip = activeTool.flavor === 'catnip';
-          settings.stats.purrPopsFed += 1;
-          persistStats();
-          stopActiveTool(true);
-          setPose('purrpop_lip_lick', 80);
-          audio.playMeow('sweet');
-          spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 6);
-          showBubble(
-            wasCatnip ? 'Best Catnip Purr Pop ever!! 🌿⚡' : 'Mmm!! Best Purr Pop ever!! 🧡🍭',
-            3000
-          );
-          if (wasCatnip) {
-            clyde.catnipBoostUntil = performance.now() + 9000;
-            setTimeout(() => startZoomies(), 1400);
-          } else {
-            setTimeout(() => startGroom(), 1400);
-          }
-          updateMoodLabel('So happy after his Purr Pop! 🧡');
-        }
+      // If held low near the floor, crouch to lick it; at face height or higher, sit up licking!
+      const heldLow = cursor.y > clyde.y - displaySize * 0.34;
+      if (heldLow) {
+        setPose(Math.floor(clyde.animClock / 0.32) % 2 === 0 ? 'eat_bowl_1' : 'eat_bowl_2');
+      } else {
+        const lickFrames = [
+          'purrpop_sniff', 'purrpop_lick_1', 'purrpop_lick_bliss',
+          'purrpop_lick_2', 'purrpop_lick_scrunch', 'purrpop_lick_1', 'purrpop_lick_bliss',
+        ];
+        setPose(lickFrames[Math.floor(clyde.animClock / 0.26) % lickFrames.length]);
       }
-    } else if (dWalk > 30) {
+
+      if (now - activeTool.lastLickAt > 420) {
+        takePurrPopBite(now);
+      }
+    } else {
       audio.stopPurr(0.4);
-      // Calm big-cat stroll toward the Purr Pop (no frantic running!)
-      const speed = getWalkSpeed() + 26;
+      // Calm big-cat stroll right over to the Purr Pop!
+      const speed = getWalkSpeed() + 34;
       const dx = desiredX - clyde.x;
       const dy = desiredY - clyde.y;
-      const d = Math.hypot(dx, dy);
+      const d = Math.max(1, Math.hypot(dx, dy));
       clyde.vx = lerp(clyde.vx, (dx / d) * speed, clamp(dt * 8, 0, 1));
       clyde.vy = lerp(clyde.vy, (dy / d) * speed, clamp(dt * 8, 0, 1));
       const ox = clyde.x, oy = clyde.y;
       clyde.x = clamp(clyde.x + clyde.vx * dt, 70, screenW - 70);
       clyde.y = clamp(clyde.y + clyde.vy * dt, 115, screenH - 12);
       updateLocomotionPose(clyde.vx, clyde.vy, dist(ox, oy, clyde.x, clyde.y), false);
-    } else {
-      setPose(Math.floor(clyde.animClock / 0.9) % 2 === 0 ? 'purrpop_sniff' : 'paw_wave_beg', 100);
     }
   }
 
@@ -1563,7 +1714,7 @@
     } else {
       clyde.vx = 0;
       clyde.vy = 0;
-      setPose(Math.floor(clyde.animClock / 0.34) % 2 === 0 ? 'paw_wave_beg' : 'hunt_stalk', 80);
+      setPose(Math.floor(clyde.animClock / 0.34) % 2 === 0 ? 'paw_wave_beg' : 'hunt_stalk');
     }
   }
 
@@ -1576,40 +1727,79 @@
       return;
     }
 
+    // If user drags plate away while Clyde is eating, follow it cleanly!
+    const idealX = clamp(it.x - Math.round(settings.size * 0.28), 75, screenW - 75);
+    const idealY = clamp(it.y + Math.round(settings.size * 0.14), 120, screenH - 12);
+    if (!it.dragging && dist(clyde.x, clyde.y, idealX, idealY) > 95) {
+      sendClydeToEatItem(it);
+      return;
+    }
+    // Gently snuggle Clyde's nose right over the plate food
+    clyde.x = lerp(clyde.x, idealX, clamp(dt * 5, 0, 1));
+    clyde.y = lerp(clyde.y, idealY, clamp(dt * 5, 0, 1));
+
     const isBowl = it.def.eatType === 'bowl';
     if (isBowl) {
-      setPose(Math.floor(clyde.animClock / 0.44) % 2 === 0 ? 'eat_bowl_1' : 'eat_bowl_2', 90);
+      setPose(Math.floor(clyde.animClock / 0.40) % 2 === 0 ? 'eat_bowl_1' : 'eat_bowl_2');
     } else {
-      const snackCycle = ['real_sniff_floor', 'eat_crunch', 'eat_crunch', 'purrpop_lip_lick'];
-      setPose(snackCycle[Math.floor(clyde.animClock / 0.56) % snackCycle.length], 100);
+      const snackCycle = ['eat_bowl_1', 'eat_crunch', 'eat_crunch', 'purrpop_lip_lick'];
+      setPose(snackCycle[Math.floor(clyde.animClock / 0.50) % snackCycle.length]);
     }
 
-    if (now - lastBiteAt > 580) {
+    if (now - lastBiteAt > 560) {
       lastBiteAt = now;
-      it.bitesLeft -= 1;
+      it.bitesLeft = Math.max(0, it.bitesLeft - 1);
       if (isBowl) audio.playLick();
       else audio.playCrunch();
-      spawnCrumbs(it.x, it.y - 8, 3);
-      if (it.bitesLeft % 2 === 0) spawnHearts(clyde.x, clyde.y - displaySize * 0.6, 1);
+      spawnCrumbs(it.x, it.y - 6, 4);
+      if (it.bitesLeft % 2 === 0) spawnHearts(clyde.x, clyde.y - displaySize * 0.55, 1);
 
-      const remain = Math.max(0.25, it.bitesLeft / it.bitesTotal);
-      if (!isBowl) {
-        it.el.style.transform = `translate(-50%, -50%) scale(${0.55 + remain * 0.45})`;
-      } else {
-        it.el.style.opacity = `${0.52 + remain * 0.48}`;
+      const remain = it.bitesLeft / it.bitesTotal;
+      if (isBowl && it.foodEl) {
+        // Visually EAT THE WET FOOD RIGHT OFF THE GREEN PLATE bite-by-bite!
+        if (it.bitesLeft > 0) {
+          const s = 0.22 + remain * 0.78;
+          it.foodEl.style.transform = `scale(${s.toFixed(3)})`;
+          it.foodEl.style.opacity = `${(0.55 + remain * 0.45).toFixed(2)}`;
+        } else {
+          it.foodEl.style.transform = 'scale(0.05)';
+          it.foodEl.style.opacity = '0';
+        }
+      } else if (!isBowl) {
+        it.el.style.transform = `translate(-50%, -50%) scale(${(0.35 + remain * 0.65).toFixed(3)})`;
       }
 
       if (it.bitesLeft <= 0) {
-        removeWorldItem(it.id);
-        settings.stats.snacksFed += 1;
+        settings.stats.snacksFed = (settings.stats.snacksFed || 0) + 1;
         persistStats();
         audio.stopPurr(0.8);
         audio.playMeow('sweet');
-        setPose('purrpop_lip_lick', 90);
+        setPose('purrpop_lip_lick');
         spawnHearts(clyde.x, clyde.y - displaySize * 0.65, 5);
-        showBubble(isBowl ? 'Clean green plate!! Thank you!! 🧡' : 'Crunchy & delicious!! 🐾', 2600);
-        setTimeout(() => startGroom(), 1400);
+        spawnParticle(it.x, it.y - 16, '✨', { size: 20, dy: -36, dur: 1.3 });
+        showBubble(isBowl ? 'Licked my green plate clean!! 🧡✨' : 'Ate every crunchy bite!! 🐾', 2800);
         updateMoodLabel('Full & happy tummy!');
+        clyde.activeItemId = null;
+
+        if (isBowl) {
+          // Leave clean empty green plate visible briefly (click × / right-click to remove, or click plate to refill!), then auto-clear cleanly!
+          it.el.title = 'Empty Green Plate — Click to refill · Click × or Right-Click to remove';
+          const plateId = it.id;
+          it.autoRemoveTimer = setTimeout(() => {
+            const target = worldItems.find((w) => w.id === plateId);
+            if (target && target.bitesLeft <= 0) {
+              target.el.style.opacity = '0';
+              if (target.rmBtn) target.rmBtn.style.opacity = '0';
+              setTimeout(() => removeWorldItem(plateId), 420);
+            }
+          }, 7000);
+        } else {
+          removeWorldItem(it.id);
+        }
+
+        setTimeout(() => {
+          if (clyde.state === 'eat_item' || clyde.state === 'idle') startGroom();
+        }, 1200);
       }
     }
   }
@@ -1783,6 +1973,18 @@
     else openCareDockNearClyde();
   });
 
+  window.addEventListener('mousedown', (e) => {
+    // Left-clicking near Clyde while holding a Purr Pop gives an instant happy lick/bite!
+    if (e.button === 0 && activeTool && activeTool.type === 'purrpop' && !activeTool.finishing) {
+      if (e.target.closest('#tool-banner')) return;
+      const headDist = dist(e.clientX, e.clientY, clyde.x, clyde.y - displaySize * 0.55);
+      if (headDist < Math.max(175, displaySize * 0.9)) {
+        setPose('purrpop_lick_bliss');
+        takePurrPopBite(performance.now());
+      }
+    }
+  });
+
   window.addEventListener('contextmenu', (e) => {
     if (activeTool) { e.preventDefault(); stopActiveTool(); }
   });
@@ -1890,6 +2092,7 @@
     else if (act === 'spawn-crunchy') { closeCareDock(); spawnWorldItem('crunchy'); }
     else if (act === 'spawn-salmon') { closeCareDock(); spawnWorldItem('salmon'); }
     else if (act === 'spawn-turf') { closeCareDock(); spawnWorldItem('turf'); }
+    else if (act === 'clear-items') { closeCareDock(); clearWorldItems(); showBubble('All plates & mats cleared! 🐾', 1800); }
     else if (act === 'toggle-laser') toggleLaser();
     else if (act === 'butt-pats') startButtPatsSession();
     else if (act === 'belly-rub') startBellyRubs();
@@ -2046,6 +2249,10 @@
     for (const it of worldItems) {
       const r = it.el.getBoundingClientRect();
       regions.push({ x: r.left - 8, y: r.top - 8, w: r.width + 16, h: r.height + 16 });
+      if (it.rmBtn) {
+        const rb = it.rmBtn.getBoundingClientRect();
+        regions.push({ x: rb.left - 6, y: rb.top - 6, w: rb.width + 12, h: rb.height + 12 });
+      }
     }
 
     if (dockOpen) {

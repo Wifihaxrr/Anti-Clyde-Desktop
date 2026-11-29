@@ -6,5 +6,6 @@ scripts/cutout_batch
 scripts/build_all_poses
 scripts/build_treats
 scripts/build_v2_assets
+scripts/build_v23_food_layers
 .DS_Store
 *.log
